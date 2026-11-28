@@ -52,6 +52,8 @@ import { ticketsApi, projectsApi, clientsApi, whatsappApi, auditApi, settingsApi
 import { invalidateTicketCache } from '@/lib/ticketCache';
 import { learnFromCorrection, getAuthHeaders } from '@/services/classificationApi';
 import { toast } from 'sonner';
+import { useAuth } from '@/contexts/AuthContext';
+
 
 
 function TryImage({ url, index, onOpen }: { url: string; index: number; onOpen: () => void }) {
@@ -84,6 +86,16 @@ export default function TicketDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [ticket, setTicket] = useState<Ticket | null>(null);
+  const { user } = useAuth();
+  const isSupervisor = user?.role === 'supervisor';
+  const supervisorHasTicketRole = !!user?.uid && !!ticket && (
+    (ticket.assignedSupervisorIds || []).includes(user.uid) ||
+    ((ticket.supervisorClosures as any[] | undefined) || []).some(h => h?.supervisorUid === user.uid)
+  );
+  const canEditTicket = !!user && (
+    ['admin', 'engineer'].includes(user.role) ||
+    (isSupervisor && supervisorHasTicketRole)
+  );
 
   const [lightbox, setLightbox] = useState<{ items: { url: string; type: 'image' | 'video' }[]; index: number } | null>(null);
 
@@ -160,6 +172,8 @@ export default function TicketDetail() {
   const [editStatus, setEditStatus] = useState('');
   const [editPriority, setEditPriority] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [editClosureNotes, setEditClosureNotes] = useState('');
+  const [editMaintenanceItems, setEditMaintenanceItems] = useState('');
   const [editTypes, setEditTypes] = useState<TicketType[]>([]);
   const [editSubTypeIds, setEditSubTypeIds] = useState<string[]>([]);
   const [editSaving, setEditSaving] = useState(false);
@@ -255,6 +269,11 @@ export default function TicketDetail() {
     setEditStatus(ticket.status);
     setEditPriority(String(ticket.priority));
     setEditDescription(ticket.description || '');
+    setEditClosureNotes(ticket.closureNotes || '');
+    const existingItems = Array.isArray(ticket.maintenanceItems) ? ticket.maintenanceItems : [];
+    setEditMaintenanceItems(existingItems.map((item: any) =>
+      typeof item === 'string' ? item : [item?.description || '', item?.status || ''].filter(Boolean).join(' | ')
+    ).join('\n'));
     const initTypes = (ticket.detectedTypes as TicketType[] | undefined)?.length
       ? [...new Set(ticket.detectedTypes as TicketType[])]
       : [ticket.type];
@@ -296,19 +315,36 @@ export default function TicketDetail() {
       originalTypes.some((t, i) => t !== newTypes[i]);
 
     try {
-      const selectedSupervisors = availableSupervisors.filter(s => editAssignedSupervisorIds.includes(s.uid));
-      await ticketsApi.update(ticket.id, {
-        status:                 editStatus,
-        description:            editDescription,
-        priority:               isNaN(Number(editPriority)) ? editPriority : Number(editPriority),
-        type:                   editTypes[0] as TicketType,
-        detectedTypes:          editTypes,
-        detectedSubTypeIds:     editSubTypeIds,
-        assigneeName:           selectedSupervisors[0]?.displayName ?? ticket.assigneeName ?? '',
-        assignedSupervisorId:   editAssignedSupervisorIds[0] ?? '',
-        assignedSupervisorIds:  editAssignedSupervisorIds,
-        assignedSupervisors:    selectedSupervisors,
-      });
+      const maintenanceItems = editMaintenanceItems.split('\n').map(line => line.trim()).filter(Boolean)
+        .map(line => {
+          const [description, ...statusParts] = line.split('|');
+          return { description: description.trim(), status: statusParts.join('|').trim() || 'تم التنفيذ' };
+        });
+      if (isSupervisor) {
+        await ticketsApi.update(ticket.id, {
+          status: editStatus,
+          description: editDescription,
+          priority: isNaN(Number(editPriority)) ? editPriority : Number(editPriority),
+          closureNotes: editClosureNotes,
+          maintenanceItems,
+        });
+      } else {
+        const selectedSupervisors = availableSupervisors.filter(s => editAssignedSupervisorIds.includes(s.uid));
+        await ticketsApi.update(ticket.id, {
+          status:                 editStatus,
+          description:            editDescription,
+          priority:               isNaN(Number(editPriority)) ? editPriority : Number(editPriority),
+          type:                   editTypes[0] as TicketType,
+          detectedTypes:          editTypes,
+          detectedSubTypeIds:     editSubTypeIds,
+          assigneeName:           selectedSupervisors[0]?.displayName ?? ticket.assigneeName ?? '',
+          assignedSupervisorId:   editAssignedSupervisorIds[0] ?? '',
+          assignedSupervisorIds:  editAssignedSupervisorIds,
+          assignedSupervisors:    selectedSupervisors,
+          closureNotes: editClosureNotes,
+          maintenanceItems,
+        });
+      }
       invalidateTicketCache();
 
       if (typesChanged && editTypes.length > 0) {
@@ -405,14 +441,16 @@ export default function TicketDetail() {
             </div>
           </div>
           <div className="flex items-center justify-end gap-2 w-full sm:w-auto">
-            <Button
-              variant="outline"
-              className="border-border bg-white/5 text-slate-400 rounded-xl px-4 sm:px-6 font-bold h-10 sm:h-11 flex-1 sm:flex-none"
-              onClick={openEdit}
-            >
-              <Pencil className="w-4 h-4 me-2" />
-              تعديل
-            </Button>
+            {canEditTicket && (
+              <Button
+                variant="outline"
+                className="border-border bg-white/5 text-slate-400 rounded-xl px-4 sm:px-6 font-bold h-10 sm:h-11 flex-1 sm:flex-none"
+                onClick={openEdit}
+              >
+                <Pencil className="w-4 h-4 me-2" />
+                تعديل
+              </Button>
+            )}
             {!['closed', 'completed', 'absent', 'out_of_scope', 'out-of-scope'].includes(ticket.status) && (
               <Button
                 className="bg-emerald-600 hover:bg-emerald-700 text-white gap-2 rounded-xl px-4 sm:px-6 shadow-lg shadow-emerald-500/20 font-bold h-10 sm:h-11 flex-1 sm:flex-none order-1 sm:order-2"
@@ -803,6 +841,7 @@ export default function TicketDetail() {
               />
             </div>
 
+            {!isSupervisor && <>
             {/* نوع الصيانة */}
             <TypesSelector
               label="نوع الصيانة (يمكن أكثر من نوع)"
@@ -850,6 +889,21 @@ export default function TicketDetail() {
               ) : (
                 <p className="text-[11px] text-slate-600 text-right">لا يوجد مشرفون مخصصون لهذا المشروع</p>
               )}
+            </div>
+            </>}
+
+            {/* بيانات الإغلاق */}
+            <div className="space-y-1.5">
+              <Label className="text-slate-500 text-[10px] uppercase font-bold block text-right">ملاحظات الإغلاق</Label>
+              <Textarea value={editClosureNotes} onChange={e => setEditClosureNotes(e.target.value)}
+                className="bg-muted/50 border-transparent focus:border-primary/30 rounded-xl min-h-[80px] text-right"
+                placeholder="اكتب تفاصيل ما تم تنفيذه..." />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-slate-500 text-[10px] uppercase font-bold block text-right">بنود الصيانة (كل بند في سطر: الوصف | الحالة)</Label>
+              <Textarea value={editMaintenanceItems} onChange={e => setEditMaintenanceItems(e.target.value)}
+                className="bg-muted/50 border-transparent focus:border-primary/30 rounded-xl min-h-[90px] text-right"
+                placeholder={'مثال:\nإصلاح التسريب | تم التنفيذ\nتغيير القطعة | لم يتم'} />
             </div>
 
             <Button onClick={handleSaveEdit} disabled={editSaving}
