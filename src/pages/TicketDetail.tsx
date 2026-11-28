@@ -41,6 +41,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { formatAppointmentDayTime } from '@/lib/utils';
 import { CloseTicketDialog } from '@/components/tickets/CloseTicketDialog';
+import { AssignContractorDialog, type ContractorSelection } from '@/components/tickets/AssignContractorDialog';
 import { ReassignSupervisorButton } from '@/components/tickets/ReassignSupervisorButton';
 import { UnifiedAppointmentDialog } from '@/components/tickets/UnifiedAppointmentDialog';
 import { isActiveAppointmentTicketStatus } from '@/lib/ticket-appointment-state';
@@ -174,6 +175,9 @@ export default function TicketDetail() {
   const [editTypes, setEditTypes] = useState<TicketType[]>([]);
   const [editSubTypeIds, setEditSubTypeIds] = useState<string[]>([]);
   const [editSaving, setEditSaving] = useState(false);
+  const [editWorkDialogOpen, setEditWorkDialogOpen] = useState(false);
+  const [editWorkMode, setEditWorkMode] = useState<'contractor' | 'note'>('contractor');
+  const [editWorkSelection, setEditWorkSelection] = useState<ContractorSelection | null>(null);
   const [availableSupervisors, setAvailableSupervisors] = useState<{uid: string; displayName: string; specialties: string[]}[]>([]);
   const [editAssignedSupervisorIds, setEditAssignedSupervisorIds] = useState<string[]>([]);
   const [supervisorsLoading, setSupervisorsLoading] = useState(false);
@@ -271,6 +275,8 @@ export default function TicketDetail() {
     setEditPriority(String(ticket.priority));
     setEditDescription(ticket.description || '');
     setEditClosureNotes(ticket.closureNotes || '');
+    setEditWorkSelection(null);
+    setEditWorkDialogOpen(false);
     const existingItems = Array.isArray(ticket.maintenanceItems) ? ticket.maintenanceItems : [];
     setEditMaintenanceItems(existingItems.map((item: any) =>
       typeof item === 'string' ? item : [item?.description || '', item?.status || ''].filter(Boolean).join(' | ')
@@ -325,10 +331,13 @@ export default function TicketDetail() {
         const originalPersonalStatus = ['absent', 'out_of_scope'].includes(ticket.status)
           ? ticket.status
           : ((ticket.supervisorStatuses as Record<string, string> | undefined)?.[user?.uid || ''] || ticket.status);
-        // Use the exact same bulk-status action/policy as the ticket list.
-        // Save ordinary/closure fields separately so the action endpoint owns all status transitions.
-        if (editStatus !== originalPersonalStatus && ['contractor', 'note'].includes(editStatus)) {
-          throw new Error('لتعيين مقاول أو إضافة ملاحظة استخدم إجراء الحالة المخصص من صفحة التذاكر.');
+        // Save editable fields first, then delegate every status/work-detail
+        // transition to the same policy used by the ticket-list action menu.
+        if (['contractor', 'note'].includes(editStatus) &&
+            (!editWorkSelection || editWorkSelection.status !== editStatus)) {
+          throw new Error(editStatus === 'contractor'
+            ? 'اختَر المقاول واحفظ بيانات إسناده أولًا.'
+            : 'اكتب الملاحظة واحفظها أولًا.');
         }
         await ticketsApi.update(ticket.id, {
           description: editDescription,
@@ -336,8 +345,16 @@ export default function TicketDetail() {
           closureNotes: editClosureNotes,
           maintenanceItems,
         });
-        if (editStatus !== originalPersonalStatus) {
-          await ticketsApi.bulkStatus([ticket.id], editStatus);
+        if (editStatus !== originalPersonalStatus || editWorkSelection) {
+          await ticketsApi.bulkStatus(
+            [ticket.id],
+            editStatus,
+            undefined,
+            editWorkSelection ? {
+              contractorId: editWorkSelection.contractorId,
+              contractorNote: editWorkSelection.contractorNote,
+            } : undefined,
+          );
         }
       } else {
         const selectedSupervisors = availableSupervisors.filter(s => editAssignedSupervisorIds.includes(s.uid));
@@ -807,17 +824,36 @@ export default function TicketDetail() {
                   <ChevronDown className="w-3 h-3 opacity-60" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent className="bg-card border-border text-slate-200 min-w-[var(--radix-dropdown-menu-trigger-width)]" align="end">
-                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('open')}>مفتوحة</DropdownMenuItem>
-                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('in_progress')}>قيد التنفيذ</DropdownMenuItem>
-                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('waiting')}>بانتظار الموعد</DropdownMenuItem>
-                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('pending')}>معلقة</DropdownMenuItem>
-                  {!isSupervisor && <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('contractor')}>مقاول / ملاحظة</DropdownMenuItem>}
-                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('completed')}>مكتملة</DropdownMenuItem>
-                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('closed')}>مغلقة</DropdownMenuItem>
-                  <DropdownMenuItem className="hover:bg-amber-500/10 cursor-pointer text-start justify-start text-amber-400" onClick={() => setEditStatus('absent')}>عدم تواجد</DropdownMenuItem>
-                  <DropdownMenuItem className="hover:bg-red-500/10 cursor-pointer text-start justify-start text-rose-400" onClick={() => setEditStatus('out_of_scope')}>خارج اختصاص</DropdownMenuItem>
+                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => { setEditStatus('open'); setEditWorkSelection(null); }}>مفتوحة</DropdownMenuItem>
+                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => { setEditStatus('in_progress'); setEditWorkSelection(null); }}>قيد التنفيذ</DropdownMenuItem>
+                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => { setEditStatus('waiting'); setEditWorkSelection(null); }}>بانتظار الموعد</DropdownMenuItem>
+                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => { setEditStatus('pending'); setEditWorkSelection(null); }}>معلقة</DropdownMenuItem>
+                  <DropdownMenuItem className="hover:bg-blue-500/10 cursor-pointer text-start justify-start" onClick={() => { setEditWorkMode('contractor'); setEditWorkDialogOpen(true); }}>مقاول</DropdownMenuItem>
+                  <DropdownMenuItem className="hover:bg-violet-500/10 cursor-pointer text-start justify-start" onClick={() => { setEditWorkMode('note'); setEditWorkDialogOpen(true); }}>ملاحظة</DropdownMenuItem>
+                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => { setEditStatus('completed'); setEditWorkSelection(null); }}>مكتملة</DropdownMenuItem>
+                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => { setEditStatus('closed'); setEditWorkSelection(null); }}>مغلقة</DropdownMenuItem>
+                  <DropdownMenuItem className="hover:bg-amber-500/10 cursor-pointer text-start justify-start text-amber-400" onClick={() => { setEditStatus('absent'); setEditWorkSelection(null); }}>عدم تواجد</DropdownMenuItem>
+                  <DropdownMenuItem className="hover:bg-red-500/10 cursor-pointer text-start justify-start text-rose-400" onClick={() => { setEditStatus('out_of_scope'); setEditWorkSelection(null); }}>خارج اختصاص</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              {['contractor', 'note'].includes(editStatus) && (
+                <div className="rounded-xl border border-border/60 bg-white/[0.03] p-3 space-y-2">
+                  <p className="text-xs font-bold text-slate-300">
+                    {editStatus === 'contractor' ? 'بيانات المقاول' : 'نص الملاحظة'}
+                  </p>
+                  <p className="text-sm text-slate-400 break-words">
+                    {editWorkSelection
+                      ? (editStatus === 'contractor' ? editWorkSelection.assigneeName : editWorkSelection.contractorNote)
+                      : editStatus === 'contractor'
+                        ? ((ticket?.supervisorWorkDetails as any)?.[user?.uid || '']?.contractorName || ticket?.contractorName || 'لم يتم اختيار مقاول لهذا الدور بعد')
+                        : ((ticket?.supervisorWorkDetails as any)?.[user?.uid || '']?.contractorNote || ticket?.contractorNote || 'لا توجد ملاحظة محفوظة لهذا الدور بعد')}
+                  </p>
+                  <Button type="button" variant="outline" size="sm" className="w-full rounded-lg"
+                    onClick={() => { setEditWorkMode(editStatus as 'contractor' | 'note'); setEditWorkDialogOpen(true); }}>
+                    {editStatus === 'contractor' ? 'اختيار / تغيير المقاول' : 'إضافة / تعديل الملاحظة'}
+                  </Button>
+                </div>
+              )}
             </div>
 
             {/* الأولوية */}
@@ -924,6 +960,22 @@ export default function TicketDetail() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {ticket && editWorkDialogOpen && (
+        <AssignContractorDialog
+          open={editWorkDialogOpen}
+          onOpenChange={setEditWorkDialogOpen}
+          tickets={[ticket]}
+          projectId={ticket.projectId}
+          initialMode={editWorkMode}
+          onSuccess={() => {}}
+          onSelection={selection => {
+            setEditWorkSelection(selection);
+            setEditStatus(selection.status);
+            return true;
+          }}
+        />
+      )}
 
       {/* ── Appointment Dialog (Unified) ──────────────── */}
       {ticket && (
