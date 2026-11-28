@@ -179,6 +179,8 @@ export function UnifiedImportModal({
       skippedByDateFilter: 0, skippedInFile: 0, skippedInDB: 0,
       failed: 0, classified: 0, unclassified: 0,
     };
+    let reportedErrors = 0;
+    const importErrorExamples: string[] = [];
     const unresolvedUnits: { project: string; ref: string; count: number }[] = [];
     const unitsWithoutClient: { project: string; ref: string; count: number }[] = [];
     try {
@@ -229,6 +231,10 @@ export function UnifiedImportModal({
         for (const key of Object.keys(totals) as (keyof typeof totals)[]) {
           totals[key] += Number(result[key] ?? 0);
         }
+        if (Array.isArray(result.errors) && result.errors.length > 0) {
+          reportedErrors += result.errors.length;
+          importErrorExamples.push(...result.errors.slice(0, 3).map((item: unknown) => String(item)));
+        }
         for (const item of result.unresolvedUnits ?? []) {
           unresolvedUnits.push({ project: batch.project.abbreviation, ...item });
         }
@@ -257,8 +263,9 @@ export function UnifiedImportModal({
         const examples = [...unresolvedUnits, ...unitsWithoutClient].slice(0, 5).map(u => `${u.ref} (${u.project})`).join('، ');
         parts.push(`🔗 غير مربوطة بعميل: ${unresolvedUnits.reduce((s, u) => s + u.count, 0) + unitsWithoutClient.reduce((s, u) => s + u.count, 0)} — مثال: ${examples} (التفاصيل في الكونسول)`);
       }
-      if (totals.failed > 0) {
-        toast.error(`اكتمل الاستيراد جزئياً: فشل ${totals.failed} تذكرة. راجع تفاصيل الأخطاء قبل اعتبار العملية مكتملة.\\n${parts.join('\\n')}`);
+      if (reportedErrors > 0) parts.push(`⚠ أخطاء إضافية أثناء الربط أو التحديث: ${reportedErrors}${importErrorExamples.length ? ` — ${importErrorExamples.join('؛ ')}` : ''}`);
+      if (totals.failed > 0 || reportedErrors > 0) {
+        toast.error(`اكتمل الاستيراد جزئياً مع وجود أخطاء. فشل ${totals.failed} تذكرة وأُبلغ عن ${reportedErrors} خطأ إضافي.\\n${parts.join('\\n')}`);
       } else {
         toast.success(parts.join('\\n'));
       }
@@ -318,6 +325,8 @@ export function UnifiedImportModal({
       let added = 0;
       let updated = 0;
       let failed = 0;
+      let reportedErrors = 0;
+      const importErrorExamples: string[] = [];
       for (let index = 0; index < pendingBatches.length; index++) {
         const batch = pendingBatches[index];
         const result = await ticketsApi.importExcel(
@@ -330,13 +339,17 @@ export function UnifiedImportModal({
         added += Number(result.added ?? 0);
         updated += Number(result.updated ?? 0);
         failed += Number(result.failed ?? 0);
+        if (Array.isArray(result.errors) && result.errors.length > 0) {
+          reportedErrors += result.errors.length;
+          importErrorExamples.push(...result.errors.slice(0, 3).map((item: unknown) => String(item)));
+        }
         if (result.unresolvedUnits?.length || result.unitsWithoutClient?.length) {
           throw new Error(`ما زالت توجد وحدات أو عملاء غير مربوطين في مشروع ${batch.project.name}. راجع بيانات الوحدات والعملاء.`);
         }
       }
 
-      if (failed > 0) {
-        toast.error(`تم حفظ الربط والاستيراد جزئياً: إضافة ${added}، تحديث ${updated}، فشل ${failed} تذكرة. راجع سجل الاستيراد قبل إعادة المحاولة.`);
+      if (failed > 0 || reportedErrors > 0) {
+        toast.error(`تم حفظ الربط والاستيراد جزئياً: إضافة ${added}، تحديث ${updated}، فشل ${failed} تذكرة، وأخطاء إضافية ${reportedErrors}. ${importErrorExamples.join('؛ ')} راجع سجل الاستيراد قبل إعادة المحاولة.`);
       } else {
         toast.success(`تم حفظ ${resolutionIssues.length} ربط وحدة/عميل، ثم استيراد التذاكر بنجاح. إضافة: ${added}، تحديث: ${updated}`);
       }
