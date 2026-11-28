@@ -296,6 +296,7 @@ export function UnifiedImportModal({
 
     setSavingResolution(true);
     setLoading(true);
+    let completedRelationshipProjects = 0;
     try {
       const byProject = new Map<string, typeof resolutionIssues>();
       for (const issue of resolutionIssues) {
@@ -311,6 +312,7 @@ export function UnifiedImportModal({
           name: issue.name.trim(),
           phone: issue.phone.trim(),
         })));
+        completedRelationshipProjects++;
       }
 
       let added = 0;
@@ -343,7 +345,11 @@ export function UnifiedImportModal({
       setOpen(false);
       onImportSuccess?.();
     } catch (error: any) {
-      toast.error('تعذر استكمال الربط والاستيراد: ' + (error?.message || 'خطأ غير معروف'));
+      const partial = completedRelationshipProjects > 0
+        ? ` تم حفظ روابط ${completedRelationshipProjects} مشروع بالفعل قبل توقف العملية؛ راجع بياناتها قبل إعادة المحاولة.`
+        : '';
+      toast.error('تعذر استكمال الربط والاستيراد: ' + (error?.message || 'خطأ غير معروف') + partial);
+      if (completedRelationshipProjects > 0) onImportSuccess?.();
     } finally {
       setSavingResolution(false);
       setLoading(false);
