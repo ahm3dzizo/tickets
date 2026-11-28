@@ -1,4 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
+import { shouldRecoverFromStaleChunk } from '@/lib/chunkRecoveryPolicy';
 
 interface Props {
   children: ReactNode;
@@ -14,6 +15,8 @@ function isChunkLoadError(error: Error | null): boolean {
   return /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk [\d]+ failed/i.test(message);
 }
 
+let lastInMemoryChunkRecoveryAttempt = 0;
+
 function recoverFromStaleChunk(error: Error | null): void {
   if (!isChunkLoadError(error)) return;
 
@@ -21,14 +24,21 @@ function recoverFromStaleChunk(error: Error | null): void {
   // an older lazy route chunk. Retry once per tab/location to avoid reload loops.
   const key = `retal:chunk-recovery:${window.location.pathname}`;
   const now = Date.now();
+  let previousAttempt = lastInMemoryChunkRecoveryAttempt;
   try {
-    const previousAttempt = Number(sessionStorage.getItem(key) || 0);
-    if (previousAttempt && now - previousAttempt < 30_000) return;
-    sessionStorage.setItem(key, String(now));
-    window.setTimeout(() => window.location.reload(), 250);
+    previousAttempt = Number(sessionStorage.getItem(key) || 0);
   } catch {
-    // Storage can be unavailable in private/restricted browser contexts.
+    // Fall back to an in-memory guard in restricted browser contexts.
   }
+  if (!shouldRecoverFromStaleChunk(previousAttempt, now)) return;
+
+  lastInMemoryChunkRecoveryAttempt = now;
+  try {
+    sessionStorage.setItem(key, String(now));
+  } catch {
+    // The in-memory guard still prevents an immediate reload loop.
+  }
+  window.setTimeout(() => window.location.reload(), 250);
 }
 
 export class ErrorBoundary extends Component<Props, State> {
