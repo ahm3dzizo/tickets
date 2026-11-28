@@ -271,7 +271,29 @@ export default function TicketDetail() {
     const personalStatus = user?.uid
       ? (ticket.supervisorStatuses as Record<string, string> | undefined)?.[user.uid]
       : undefined;
-    setEditStatus(['absent', 'out_of_scope'].includes(ticket.status) ? ticket.status : (isSupervisor ? personalStatus || ticket.status : ticket.status));
+    const roleIds = [...new Set([
+      ...(ticket.assignedSupervisorIds || []),
+      ...((ticket.supervisorClosures as any[] | undefined) || []).map(h => h?.supervisorUid).filter(Boolean),
+    ])];
+    const ownWork = user?.uid
+      ? (ticket.supervisorWorkDetails as any)?.[user.uid]
+      : null;
+    const legacyWork = roleIds.length <= 1 ? ticket as any : null;
+    const currentWork = ownWork || legacyWork;
+    const effectiveStatus = ['absent', 'out_of_scope'].includes(ticket.status)
+      ? ticket.status : (isSupervisor ? personalStatus || ticket.status : ticket.status);
+    setEditStatus(effectiveStatus);
+    if (isSupervisor && effectiveStatus === 'contractor' && currentWork?.contractorId) {
+      setEditWorkSelection({
+        status: 'contractor', contractorId: currentWork.contractorId,
+        contractorNote: null, assigneeName: currentWork.contractorName || currentWork.assigneeName || 'مقاول',
+      });
+    } else if (isSupervisor && effectiveStatus === 'note' && currentWork?.contractorNote) {
+      setEditWorkSelection({
+        status: 'note', contractorId: null,
+        contractorNote: currentWork.contractorNote, assigneeName: 'ملاحظة',
+      });
+    }
     setEditPriority(String(ticket.priority));
     setEditDescription(ticket.description || '');
     setEditClosureNotes(ticket.closureNotes || '');
@@ -805,7 +827,7 @@ export default function TicketDetail() {
       </div>
 
       {/* ── Edit Dialog ───────────────────────────────── */}
-      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+      <Dialog open={editOpen && !editWorkDialogOpen} onOpenChange={setEditOpen}>
         <DialogContent className="bg-card border-border text-slate-200 sm:max-w-[440px] rounded-3xl shadow-2xl shadow-black/40">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-white text-right">تعديل التذكرة</DialogTitle>
@@ -828,8 +850,10 @@ export default function TicketDetail() {
                   <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => { setEditStatus('in_progress'); setEditWorkSelection(null); }}>قيد التنفيذ</DropdownMenuItem>
                   <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => { setEditStatus('waiting'); setEditWorkSelection(null); }}>بانتظار الموعد</DropdownMenuItem>
                   <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => { setEditStatus('pending'); setEditWorkSelection(null); }}>معلقة</DropdownMenuItem>
-                  <DropdownMenuItem className="hover:bg-blue-500/10 cursor-pointer text-start justify-start" onClick={() => { setEditWorkMode('contractor'); setEditWorkDialogOpen(true); }}>مقاول</DropdownMenuItem>
-                  <DropdownMenuItem className="hover:bg-violet-500/10 cursor-pointer text-start justify-start" onClick={() => { setEditWorkMode('note'); setEditWorkDialogOpen(true); }}>ملاحظة</DropdownMenuItem>
+                  {isSupervisor && <>
+                    <DropdownMenuItem className="hover:bg-blue-500/10 cursor-pointer text-start justify-start" onClick={() => { setEditWorkMode('contractor'); setEditWorkDialogOpen(true); }}>مقاول</DropdownMenuItem>
+                    <DropdownMenuItem className="hover:bg-violet-500/10 cursor-pointer text-start justify-start" onClick={() => { setEditWorkMode('note'); setEditWorkDialogOpen(true); }}>ملاحظة</DropdownMenuItem>
+                  </>}
                   <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => { setEditStatus('completed'); setEditWorkSelection(null); }}>مكتملة</DropdownMenuItem>
                   <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => { setEditStatus('closed'); setEditWorkSelection(null); }}>مغلقة</DropdownMenuItem>
                   <DropdownMenuItem className="hover:bg-amber-500/10 cursor-pointer text-start justify-start text-amber-400" onClick={() => { setEditStatus('absent'); setEditWorkSelection(null); }}>عدم تواجد</DropdownMenuItem>
@@ -845,8 +869,12 @@ export default function TicketDetail() {
                     {editWorkSelection
                       ? (editStatus === 'contractor' ? editWorkSelection.assigneeName : editWorkSelection.contractorNote)
                       : editStatus === 'contractor'
-                        ? ((ticket?.supervisorWorkDetails as any)?.[user?.uid || '']?.contractorName || ticket?.contractorName || 'لم يتم اختيار مقاول لهذا الدور بعد')
-                        : ((ticket?.supervisorWorkDetails as any)?.[user?.uid || '']?.contractorNote || ticket?.contractorNote || 'لا توجد ملاحظة محفوظة لهذا الدور بعد')}
+                        ? ((ticket?.supervisorWorkDetails as any)?.[user?.uid || '']?.contractorName ||
+                            (([...new Set([...(ticket?.assignedSupervisorIds || []), ...(((ticket?.supervisorClosures as any[]) || []).map(h => h?.supervisorUid).filter(Boolean))])].length <= 1) ? ticket?.contractorName : null) ||
+                            'لم يتم اختيار مقاول لهذا الدور بعد')
+                        : ((ticket?.supervisorWorkDetails as any)?.[user?.uid || '']?.contractorNote ||
+                            (([...new Set([...(ticket?.assignedSupervisorIds || []), ...(((ticket?.supervisorClosures as any[]) || []).map(h => h?.supervisorUid).filter(Boolean))])].length <= 1) ? ticket?.contractorNote : null) ||
+                            'لا توجد ملاحظة محفوظة لهذا الدور بعد')}
                   </p>
                   <Button type="button" variant="outline" size="sm" className="w-full rounded-lg"
                     onClick={() => { setEditWorkMode(editStatus as 'contractor' | 'note'); setEditWorkDialogOpen(true); }}>
