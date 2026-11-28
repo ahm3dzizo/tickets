@@ -1121,6 +1121,10 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
         data.detectedSubTypeIds !== undefined)) {
       res.status(403).json({error: 'لا يمكنك تعديل بيانات الإسناد أو الوحدة أو العميل أو التصنيف؛ يمكنك تعديل بيانات التذكرة والإغلاق والحالة لدورك فقط.'}); return;
     }
+    if (actor.role === 'supervisor' && data.status !== undefined &&
+        ['contractor', 'note'].includes(normalizeTicketStatus(data.status))) {
+      res.status(409).json({error: 'استخدم إجراء الحالة المخصص لتعيين المقاول أو إضافة ملاحظة.', code: 'USE_BULK_STATUS_ENDPOINT'}); return;
+    }
     if (actor.role !== 'supervisor' && data.status !== undefined &&
         ['closed', 'completed'].includes(normalizeTicketStatus(data.status))) {
       res.status(409).json({error: 'استخدم مسار الإغلاق لتسجيل دور المشرف والتقرير', code: 'USE_CLOSURE_ENDPOINT'}); return;
