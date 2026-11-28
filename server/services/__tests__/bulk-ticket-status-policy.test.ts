@@ -123,6 +123,26 @@ test('supervisor has no permission to change someone else ticket', () => {
     (err:any)=>err.code==='SUPERVISOR_NOT_ASSIGNED');
 });
 
+test('supervisor with a prior closure record retains edit/status access to their own role', () => {
+  const completedRole = {
+    ...shared,
+    assignedSupervisorIds: ['b'],
+    supervisorClosures: [{
+      supervisorUid: 'a',
+      completedAt: new Date().toISOString(),
+      completedByUid: 'a',
+      notes: 'تم الإنهاء',
+      items: [],
+    }],
+  };
+  checkBulkStatusAccess(a, [completedRole], 1);
+  const reopened = planBulkStatus(a, completedRole, 'waiting');
+  assert.deepEqual(reopened.assignedSupervisorIds, ['b', 'a']);
+  assert.equal(personalTicketStatus(reopened, 'a'), 'waiting');
+  assert.equal(personalTicketStatus(reopened, 'b'), 'open');
+  assert.equal(reopened.supervisorClosures.length, 0);
+});
+
 test('supervisor and engineer cannot cross project boundaries', () => {
   for(const actor of [a,manager])assert.throws(
     ()=>checkBulkStatusAccess(actor,[{...shared,projectId:'other'}],1),
