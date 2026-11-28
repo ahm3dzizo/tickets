@@ -63,3 +63,11 @@ export function firstAvailableTimeInPeriod(
     return mins >= start && mins <= end;
   }) || null;
 }
+
+/** Returns a default only while the user has not manually chosen a time. */
+export function getDefaultAppointmentTime(
+  times: readonly string[], currentTime: string, userTouchedTime: boolean,
+): string | null {
+  if (userTouchedTime || times.length === 0 || times[0] === currentTime) return null;
+  return times[0];
+}
