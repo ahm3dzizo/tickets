@@ -1112,18 +1112,31 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
     }
     const supervisorHasRole = existingForValidation.assignedSupervisorIds.includes(req.uid!) ||
       closures(existingForValidation.supervisorClosures).some(h => h.supervisorUid === req.uid!);
+    const requestedStatus = data.status !== undefined ? normalizeTicketStatus(data.status) : undefined;
+    const isSupervisorWorkStatus = requestedStatus === 'contractor' || requestedStatus === 'note';
+    const hasSupervisorWorkDetails = data.contractorId !== undefined || data.contractorNote !== undefined;
     if (actor.role === 'supervisor' && (!supervisorHasRole ||
         data.assignedSupervisorIds !== undefined || data.assignedSupervisorId !== undefined ||
         data.assigneeName !== undefined || data.closedAt !== undefined ||
         data.unitId !== undefined || data.clientId !== undefined ||
-        data.contractorId !== undefined || data.contractorNote !== undefined ||
+        (hasSupervisorWorkDetails && !isSupervisorWorkStatus) ||
         data.type !== undefined || data.detectedTypes !== undefined ||
         data.detectedSubTypeIds !== undefined)) {
       res.status(403).json({error: 'لا يمكنك تعديل بيانات الإسناد أو الوحدة أو العميل أو التصنيف؛ يمكنك تعديل بيانات التذكرة والإغلاق والحالة لدورك فقط.'}); return;
     }
-    if (actor.role === 'supervisor' && data.status !== undefined &&
-        ['contractor', 'note'].includes(normalizeTicketStatus(data.status))) {
-      res.status(409).json({error: 'استخدم إجراء الحالة المخصص لتعيين المقاول أو إضافة ملاحظة.', code: 'USE_BULK_STATUS_ENDPOINT'}); return;
+    if (actor.role === 'supervisor' && requestedStatus === 'contractor' &&
+        (typeof data.contractorId !== 'string' || !data.contractorId.trim() ||
+         (data.contractorNote !== undefined && data.contractorNote !== null))) {
+      res.status(400).json({error: 'اختَر مقاولًا صالحًا قبل حفظ حالة المقاول.', code: 'CONTRACTOR_REQUIRED'}); return;
+    }
+    if (actor.role === 'supervisor' && requestedStatus === 'note' &&
+        (typeof data.contractorNote !== 'string' || !data.contractorNote.trim() ||
+         data.contractorNote.length > 4000 ||
+         (data.contractorId !== undefined && data.contractorId !== null))) {
+      res.status(400).json({error: 'اكتب ملاحظة صحيحة لا تتجاوز 4000 حرف.', code: 'NOTE_REQUIRED'}); return;
+    }
+    if (actor.role === 'supervisor' && hasSupervisorWorkDetails && !isSupervisorWorkStatus) {
+      res.status(400).json({error: 'بيانات المقاول والملاحظة يجب أن تكون مرتبطة بحالة المقاول أو الملاحظة.'}); return;
     }
     if (actor.role !== 'supervisor' && data.status !== undefined &&
         ['closed', 'completed'].includes(normalizeTicketStatus(data.status))) {
@@ -1274,7 +1287,8 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
     const oldTicket = await prisma.ticket.findUnique({
       where: { id: req.params.id },
       select: { status: true, type: true, assignedSupervisorIds: true, priority: true,
-        closureNotes: true, maintenanceItems: true },
+        closureNotes: true, maintenanceItems: true, contractorId: true,
+        contractorNote: true, supervisorWorkDetails: true },
     });
 
     const ticket = await prisma.$transaction(async tx => {
@@ -1301,7 +1315,36 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
       // shared ticket. Their roles are changed through the internal status
       // action, where management explicitly chooses one supervisor.
       if (normalizedStatus && actor.role === 'supervisor') {
-        Object.assign(updatePayload, planBulkStatus(actor, current, normalizedStatus));
+        const statusPlan = planBulkStatus(actor, current, normalizedStatus);
+        Object.assign(updatePayload, statusPlan);
+        const roles = [...new Set([...current.assignedSupervisorIds,
+          ...closures(current.supervisorClosures).map(h => h.supervisorUid)])];
+        let workInfo: SupervisorWorkInfo | null = null;
+        if (normalizedStatus === 'contractor') {
+          const contractor = await tx.contractor.findUnique({
+            where: {id: String(data.contractorId).trim()},
+            select: {id: true, name: true, assignments: {select: {projectId: true}}},
+          });
+          if (!contractor || !contractor.assignments.some(a => a.projectId === current.projectId)) {
+            throw new Error('المقاول المحدد غير مرتبط بمشروع التذكرة.');
+          }
+          workInfo = {
+            contractorId: contractor.id, contractorName: contractor.name,
+            contractorNote: null, assigneeName: contractor.name,
+          };
+        } else if (normalizedStatus === 'note') {
+          workInfo = {
+            contractorId: null, contractorName: null,
+            contractorNote: String(data.contractorNote).trim(), assigneeName: 'ملاحظة',
+          };
+        }
+        const assignment = planWorkAssignment(current.supervisorWorkDetails, req.uid!,
+          roles.length > 1, workInfo);
+        updatePayload.supervisorWorkDetails = assignment.details;
+        // Shared tickets keep legacy columns untouched; each role owns its own details.
+        delete updatePayload.contractorId;
+        delete updatePayload.contractorNote;
+        Object.assign(updatePayload, assignment.legacy);
       } else if (normalizedStatus &&
           [...new Set([...current.assignedSupervisorIds,
             ...closures(current.supervisorClosures).map(h => h.supervisorUid)])].length > 1) {
@@ -1336,7 +1379,11 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
         }
       }
       // audit supervisor change via array comparison
-      for (const [key, label] of [['closureNotes', 'ملاحظات الإغلاق'], ['maintenanceItems', 'بنود الصيانة']] as const) {
+      for (const [key, label] of [
+        ['closureNotes', 'ملاحظات الإغلاق'],
+        ['maintenanceItems', 'بنود الصيانة'],
+        ['supervisorWorkDetails', 'بيانات المقاول والملاحظات حسب المشرف'],
+      ] as const) {
         if (updatePayload[key] !== undefined) {
           const oldVal = JSON.stringify((oldTicket as any)[key] ?? null);
           const newVal = JSON.stringify(updatePayload[key] ?? null);
