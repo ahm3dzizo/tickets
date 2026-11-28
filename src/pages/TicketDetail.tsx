@@ -327,18 +327,18 @@ export default function TicketDetail() {
           : ((ticket.supervisorStatuses as Record<string, string> | undefined)?.[user?.uid || ''] || ticket.status);
         // Use the exact same bulk-status action/policy as the ticket list.
         // Save ordinary/closure fields separately so the action endpoint owns all status transitions.
-        if (editStatus !== originalPersonalStatus) {
-          if (['contractor', 'note'].includes(editStatus)) {
-            throw new Error('لتعيين مقاول أو إضافة ملاحظة استخدم إجراء الحالة المخصص من صفحة التذاكر.');
-          }
-          await ticketsApi.bulkStatus([ticket.id], editStatus);
-        }
         await ticketsApi.update(ticket.id, {
           description: editDescription,
           priority: isNaN(Number(editPriority)) ? editPriority : Number(editPriority),
           closureNotes: editClosureNotes,
           maintenanceItems,
         });
+        if (editStatus !== originalPersonalStatus) {
+          if (['contractor', 'note'].includes(editStatus)) {
+            throw new Error('لتعيين مقاول أو إضافة ملاحظة استخدم إجراء الحالة المخصص من صفحة التذاكر.');
+          }
+          await ticketsApi.bulkStatus([ticket.id], editStatus);
+        }
       } else {
         const selectedSupervisors = availableSupervisors.filter(s => editAssignedSupervisorIds.includes(s.uid));
         await ticketsApi.update(ticket.id, {
