@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { appointmentsApi, whatsappApi, usersApi, ticketsApi, clientsApi, projectsApi, settingsApi, techniciansApi } from '@/lib/api';
 import type { WorkHoursConfig } from '@/lib/api';
 import { DEFAULT_WORKING_DAYS, addWorkingDays, dateWorkHours, isWorkingDate, nextWorkingDate } from '@/lib/workDays';
-import { availableTimes, firstAvailableTimeInPeriod, isWithinBreak, isWithinWorkHours } from '@/lib/appointmentTimeAvailability';
+import { availableTimes, firstAvailableTimeInPeriod, getDefaultAppointmentTime, isWithinBreak, isWithinWorkHours } from '@/lib/appointmentTimeAvailability';
 import { toast } from 'sonner';
 import { useTicketTypes } from '@/contexts/TicketTypesContext';
 import { TypesSelector } from './TypesSelector';
@@ -506,9 +506,9 @@ export function UnifiedAppointmentDialog({
   // slot once project work hours load. Never override a time the user changed.
   useEffect(() => {
     if (!open || !isCalendarMode || customTimeTouched || timeMode !== 'custom') return;
-    const firstAvailable = availableTimes(dayHours)[0];
-    if (firstAvailable && customTime !== firstAvailable) setCustomTime(firstAvailable);
-  }, [open, isCalendarMode, customTimeTouched, timeMode, dayHours, customTime]);
+    const defaultTime = getDefaultAppointmentTime(selectableTimes, customTime, customTimeTouched);
+    if (defaultTime) setCustomTime(defaultTime);
+  }, [open, isCalendarMode, customTimeTouched, timeMode, selectableTimes, customTime]);
 
   // Keep startDate in sync with date when WhatsApp mode is off
   useEffect(() => {
