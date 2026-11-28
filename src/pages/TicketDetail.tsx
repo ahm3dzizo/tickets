@@ -283,6 +283,7 @@ export default function TicketDetail() {
       : null;
     const legacyWork = roleIds.length <= 1 ? ticket as any : null;
     const currentWork = ownWork || legacyWork;
+    setEditWorkSelection(null);
     const effectiveStatus = ['absent', 'out_of_scope'].includes(ticket.status)
       ? ticket.status : (isSupervisor ? personalStatus || ticket.status : ticket.status);
     setEditStatus(effectiveStatus);
@@ -300,7 +301,6 @@ export default function TicketDetail() {
     setEditPriority(String(ticket.priority));
     setEditDescription(ticket.description || '');
     setEditClosureNotes(ticket.closureNotes || '');
-    setEditWorkSelection(null);
     setEditWorkDialogOpen(false);
     const existingItems = Array.isArray(ticket.maintenanceItems) ? ticket.maintenanceItems : [];
     setEditMaintenanceItems(existingItems.map((item: any) =>
