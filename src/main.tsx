@@ -6,6 +6,44 @@ import './index.css';
 
 import { registerSW } from 'virtual:pwa-register';
 
+const CHUNK_RECOVERY_KEY = 'retal:chunk-recovery:';
+
+function recoverFromStaleChunk(event: Event) {
+  const preloadEvent = event as Event & { payload?: { message?: string } };
+  const key = `${CHUNK_RECOVERY_KEY}${window.location.pathname}`;
+  const now = Date.now();
+
+  // Share the same retry guard as ErrorBoundary so one failed chunk cannot
+  // trigger two competing reloads or an endless recovery loop.
+  try {
+    const previousAttempt = Number(sessionStorage.getItem(key) || 0);
+    if (previousAttempt && now - previousAttempt < 30_000) return;
+    sessionStorage.setItem(key, String(now));
+  } catch {
+    // Continue recovery when session storage is unavailable.
+  }
+
+  event.preventDefault();
+  void (async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter(cacheName => cacheName.startsWith('retal-app-assets-') || cacheName.startsWith('workbox-precache-'))
+            .map(cacheName => caches.delete(cacheName)),
+        );
+      }
+    } catch (error) {
+      console.warn('[app] Could not clear stale asset caches:', error, preloadEvent.payload?.message);
+    } finally {
+      window.location.reload();
+    }
+  })();
+}
+
+window.addEventListener('vite:preloadError', recoverFromStaleChunk);
+
 function applyRouteManifest() {
   const isTechRoute = window.location.pathname === '/tech' || window.location.pathname.startsWith('/tech/');
   const manifestHref = isTechRoute ? '/tech-manifest.webmanifest' : '/manifest.webmanifest';
