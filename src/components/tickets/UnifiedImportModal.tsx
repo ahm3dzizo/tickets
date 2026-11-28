@@ -265,9 +265,9 @@ export function UnifiedImportModal({
       }
       if (reportedErrors > 0) parts.push(`⚠ أخطاء إضافية أثناء الربط أو التحديث: ${reportedErrors}${importErrorExamples.length ? ` — ${importErrorExamples.join('؛ ')}` : ''}`);
       if (totals.failed > 0 || reportedErrors > 0) {
-        toast.error(`اكتمل الاستيراد جزئياً مع وجود أخطاء. فشل ${totals.failed} تذكرة وأُبلغ عن ${reportedErrors} خطأ إضافي.\\n${parts.join('\\n')}`);
+        toast.error(`اكتمل الاستيراد جزئياً مع وجود أخطاء. فشل ${totals.failed} تذكرة وأُبلغ عن ${reportedErrors} خطأ إضافي.\n${parts.join('\n')}`);
       } else {
-        toast.success(parts.join('\\n'));
+        toast.success(parts.join('\n'));
       }
       setOpen(false);
       onImportSuccess?.();
