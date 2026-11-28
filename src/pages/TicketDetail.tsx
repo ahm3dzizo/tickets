@@ -362,22 +362,16 @@ export default function TicketDetail() {
             : 'اكتب الملاحظة واحفظها أولًا.');
         }
         await ticketsApi.update(ticket.id, {
+          status: editStatus,
           description: editDescription,
           priority: isNaN(Number(editPriority)) ? editPriority : Number(editPriority),
           closureNotes: editClosureNotes,
           maintenanceItems,
+          ...(editWorkSelection ? {
+            contractorId: editWorkSelection.contractorId,
+            contractorNote: editWorkSelection.contractorNote,
+          } : {}),
         });
-        if (editStatus !== originalPersonalStatus || editWorkSelection) {
-          await ticketsApi.bulkStatus(
-            [ticket.id],
-            editStatus,
-            undefined,
-            editWorkSelection ? {
-              contractorId: editWorkSelection.contractorId,
-              contractorNote: editWorkSelection.contractorNote,
-            } : undefined,
-          );
-        }
       } else {
         const selectedSupervisors = availableSupervisors.filter(s => editAssignedSupervisorIds.includes(s.uid));
         await ticketsApi.update(ticket.id, {
