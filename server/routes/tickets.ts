@@ -1110,11 +1110,31 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
     if (!actor || actor.disabled || (actor.role !== 'admin' && !actor.projects.some(p => p.id === existingForValidation.projectId))) {
       res.status(403).json({error: 'Forbidden'}); return;
     }
-    if (actor.role === 'supervisor' && (!existingForValidation.assignedSupervisorIds.includes(req.uid!) || data.assignedSupervisorIds !== undefined || data.closedAt !== undefined || data.closureNotes !== undefined || data.maintenanceItems !== undefined || data.unitId !== undefined || data.clientId !== undefined)) {
-      res.status(403).json({error: 'Forbidden'}); return;
+    const supervisorHasRole = existingForValidation.assignedSupervisorIds.includes(req.uid!) ||
+      closures(existingForValidation.supervisorClosures).some(h => h.supervisorUid === req.uid!);
+    if (actor.role === 'supervisor' && (!supervisorHasRole ||
+        data.assignedSupervisorIds !== undefined || data.assignedSupervisorId !== undefined ||
+        data.assigneeName !== undefined || data.closedAt !== undefined ||
+        data.unitId !== undefined || data.clientId !== undefined ||
+        data.contractorId !== undefined || data.contractorNote !== undefined ||
+        data.type !== undefined || data.detectedTypes !== undefined ||
+        data.detectedSubTypeIds !== undefined)) {
+      res.status(403).json({error: 'لا يمكنك تعديل بيانات الإسناد أو الوحدة أو العميل أو التصنيف؛ يمكنك تعديل بيانات التذكرة والإغلاق والحالة لدورك فقط.'}); return;
     }
-    if (data.status !== undefined && ['closed', 'completed'].includes(normalizeTicketStatus(data.status))) {
+    if (actor.role !== 'supervisor' && data.status !== undefined &&
+        ['closed', 'completed'].includes(normalizeTicketStatus(data.status))) {
       res.status(409).json({error: 'استخدم مسار الإغلاق لتسجيل دور المشرف والتقرير', code: 'USE_CLOSURE_ENDPOINT'}); return;
+    }
+    if (actor.role === 'supervisor' && data.closureNotes !== undefined &&
+        (typeof data.closureNotes !== 'string' || data.closureNotes.length > 10000)) {
+      res.status(400).json({error: 'ملاحظات الإغلاق غير صالحة أو أطول من الحد المسموح.'}); return;
+    }
+    if (actor.role === 'supervisor' && data.maintenanceItems !== undefined &&
+        (!Array.isArray(data.maintenanceItems) || data.maintenanceItems.length > 100 ||
+         data.maintenanceItems.some((item: any) => !item || typeof item !== 'object' ||
+           typeof item.description !== 'string' || item.description.length > 1000 ||
+           (item.status !== undefined && typeof item.status !== 'string')))) {
+      res.status(400).json({error: 'بنود الصيانة غير صالحة.'}); return;
     }
     if (existingForValidation.assignedSupervisorIds.length > 1 && data.closedAt) {
       res.status(409).json({error: 'SHARED_TICKET_REQUIRES_CLOSURE_ENDPOINT'}); return;
@@ -1249,7 +1269,8 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
     // ── Fetch old values for audit trail ────────────────────────────────────
     const oldTicket = await prisma.ticket.findUnique({
       where: { id: req.params.id },
-      select: { status: true, type: true, assignedSupervisorIds: true, priority: true },
+      select: { status: true, type: true, assignedSupervisorIds: true, priority: true,
+        closureNotes: true, maintenanceItems: true },
     });
 
     const ticket = await prisma.$transaction(async tx => {
@@ -1267,7 +1288,11 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
       }
       if (!supervisorExplicit && updatePayload.assignedSupervisorIds) updatePayload.assignedSupervisorIds = updatePayload.assignedSupervisorIds.filter((id: string) => !closures(current.supervisorClosures).some(h => h.supervisorUid === id));
       if (['closed', 'completed', 'absent', 'out_of_scope'].includes(current.status) && updatePayload.assignedSupervisorIds && !normalizedStatus) throw new Error('REOPEN_STATUS_REQUIRED');
-      if (actor.role === 'supervisor' && !current.assignedSupervisorIds.includes(req.uid!)) throw new Error('SUPERVISOR_NOT_ACTIVE');
+      if (actor.role === 'supervisor' &&
+          !current.assignedSupervisorIds.includes(req.uid!) &&
+          !closures(current.supervisorClosures).some(h => h.supervisorUid === req.uid!)) {
+        throw new Error('SUPERVISOR_NOT_ACTIVE');
+      }
       // A normal edit must never overwrite every supervisor's status on a
       // shared ticket. Their roles are changed through the internal status
       // action, where management explicitly chooses one supervisor.
@@ -1307,6 +1332,15 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
         }
       }
       // audit supervisor change via array comparison
+      for (const [key, label] of [['closureNotes', 'ملاحظات الإغلاق'], ['maintenanceItems', 'بنود الصيانة']] as const) {
+        if (updatePayload[key] !== undefined) {
+          const oldVal = JSON.stringify((oldTicket as any)[key] ?? null);
+          const newVal = JSON.stringify(updatePayload[key] ?? null);
+          if (oldVal !== newVal) auditRows.push({
+            ticketId: ticket.id, field: label, oldValue: oldVal, newValue: newVal, changedBy: req.uid,
+          });
+        }
+      }
       if (updatePayload.assignedSupervisorIds !== undefined) {
         const oldSups = JSON.stringify(oldTicket.assignedSupervisorIds ?? []);
         const newSups = JSON.stringify(updatePayload.assignedSupervisorIds);
