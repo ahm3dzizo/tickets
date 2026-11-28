@@ -717,11 +717,19 @@ router.post("/", requireAuth, upload.single("file"), async (req: AuthRequest, re
       clientId: string | null;
     }>();
 
+    // Only duplicate database references that are actually used by this
+    // workbook can make its unit mapping ambiguous. Unrelated legacy duplicates
+    // elsewhere in the project must not block an otherwise valid import.
+    const workbookUnitReferences = new Set(
+      allData
+        .map(row => normalizeUnitNumber(String(mapping.excelUnitReference ? row[mapping.excelUnitReference] ?? "" : "")))
+        .filter(Boolean),
+    );
     const duplicateExcelUnitReferences = new Set<string>();
 
     for (const u of unitRows) {
       const excelReference = normalizeUnitNumber(String(u.unitNumber));
-      if (!excelReference) continue;
+      if (!excelReference || !workbookUnitReferences.has(excelReference)) continue;
 
       const primaryClient =
         u.clients.find(c => c.isPrimary)?.client ||
