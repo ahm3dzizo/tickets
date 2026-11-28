@@ -257,7 +257,11 @@ export function UnifiedImportModal({
         const examples = [...unresolvedUnits, ...unitsWithoutClient].slice(0, 5).map(u => `${u.ref} (${u.project})`).join('، ');
         parts.push(`🔗 غير مربوطة بعميل: ${unresolvedUnits.reduce((s, u) => s + u.count, 0) + unitsWithoutClient.reduce((s, u) => s + u.count, 0)} — مثال: ${examples} (التفاصيل في الكونسول)`);
       }
-      toast.success(parts.join('\n'));
+      if (totals.failed > 0) {
+        toast.error(`اكتمل الاستيراد جزئياً: فشل ${totals.failed} تذكرة. راجع تفاصيل الأخطاء قبل اعتبار العملية مكتملة.\\n${parts.join('\\n')}`);
+      } else {
+        toast.success(parts.join('\\n'));
+      }
       setOpen(false);
       onImportSuccess?.();
     } catch (error: any) {
@@ -329,7 +333,11 @@ export function UnifiedImportModal({
         }
       }
 
-      toast.success(`تم حفظ ${resolutionIssues.length} ربط وحدة/عميل، ثم استيراد التذاكر بنجاح. إضافة: ${added}، تحديث: ${updated}، فشل: ${failed}`);
+      if (failed > 0) {
+        toast.error(`تم حفظ الربط والاستيراد جزئياً: إضافة ${added}، تحديث ${updated}، فشل ${failed} تذكرة. راجع سجل الاستيراد قبل إعادة المحاولة.`);
+      } else {
+        toast.success(`تم حفظ ${resolutionIssues.length} ربط وحدة/عميل، ثم استيراد التذاكر بنجاح. إضافة: ${added}، تحديث: ${updated}`);
+      }
       setResolutionIssues([]);
       setPendingBatches([]);
       setOpen(false);
