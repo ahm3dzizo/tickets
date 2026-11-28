@@ -266,7 +266,10 @@ export default function TicketDetail() {
 
   const openEdit = () => {
     if (!ticket) return;
-    setEditStatus(ticket.status);
+    const personalStatus = user?.uid
+      ? (ticket.supervisorStatuses as Record<string, string> | undefined)?.[user.uid]
+      : undefined;
+    setEditStatus(['absent', 'out_of_scope'].includes(ticket.status) ? ticket.status : (isSupervisor ? personalStatus || ticket.status : ticket.status));
     setEditPriority(String(ticket.priority));
     setEditDescription(ticket.description || '');
     setEditClosureNotes(ticket.closureNotes || '');
@@ -321,8 +324,18 @@ export default function TicketDetail() {
           return { description: description.trim(), status: statusParts.join('|').trim() || 'تم التنفيذ' };
         });
       if (isSupervisor) {
+        const originalPersonalStatus = ['absent', 'out_of_scope'].includes(ticket.status)
+          ? ticket.status
+          : ((ticket.supervisorStatuses as Record<string, string> | undefined)?.[user?.uid || ''] || ticket.status);
+        // Use the exact same bulk-status action/policy as the ticket list.
+        // Save ordinary/closure fields separately so the action endpoint owns all status transitions.
+        if (editStatus !== originalPersonalStatus) {
+          if (['contractor', 'note'].includes(editStatus)) {
+            throw new Error('لتعيين مقاول أو إضافة ملاحظة استخدم إجراء الحالة المخصص من صفحة التذاكر.');
+          }
+          await ticketsApi.bulkStatus([ticket.id], editStatus);
+        }
         await ticketsApi.update(ticket.id, {
-          status: editStatus,
           description: editDescription,
           priority: isNaN(Number(editPriority)) ? editPriority : Number(editPriority),
           closureNotes: editClosureNotes,
@@ -800,7 +813,7 @@ export default function TicketDetail() {
                   <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('in_progress')}>قيد التنفيذ</DropdownMenuItem>
                   <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('waiting')}>بانتظار الموعد</DropdownMenuItem>
                   <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('pending')}>معلقة</DropdownMenuItem>
-                  <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('contractor')}>مقاول / ملاحظة</DropdownMenuItem>
+                  {!isSupervisor && <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('contractor')}>مقاول / ملاحظة</DropdownMenuItem>}
                   <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('completed')}>مكتملة</DropdownMenuItem>
                   <DropdownMenuItem className="hover:bg-white/5 cursor-pointer text-start justify-start" onClick={() => setEditStatus('closed')}>مغلقة</DropdownMenuItem>
                   <DropdownMenuItem className="hover:bg-amber-500/10 cursor-pointer text-start justify-start text-amber-400" onClick={() => setEditStatus('absent')}>عدم تواجد</DropdownMenuItem>
