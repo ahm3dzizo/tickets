@@ -5,8 +5,10 @@ import { ThemeProvider } from '@/components/theme-provider';
 import './index.css';
 
 import { registerSW } from 'virtual:pwa-register';
+import { shouldRecoverFromStaleChunk, staleAssetCacheNames } from '@/lib/chunkRecoveryPolicy';
 
 const CHUNK_RECOVERY_KEY = 'retal:chunk-recovery:';
+let lastInMemoryChunkRecoveryAttempt = 0;
 
 function recoverFromStaleChunk(event: Event) {
   const preloadEvent = event as Event & { payload?: { message?: string } };
@@ -15,12 +17,19 @@ function recoverFromStaleChunk(event: Event) {
 
   // Share the same retry guard as ErrorBoundary so one failed chunk cannot
   // trigger two competing reloads or an endless recovery loop.
+  let previousAttempt = lastInMemoryChunkRecoveryAttempt;
   try {
-    const previousAttempt = Number(sessionStorage.getItem(key) || 0);
-    if (previousAttempt && now - previousAttempt < 30_000) return;
+    previousAttempt = Number(sessionStorage.getItem(key) || 0);
+  } catch {
+    // Use the in-memory guard when session storage is unavailable.
+  }
+  if (!shouldRecoverFromStaleChunk(previousAttempt, now)) return;
+
+  lastInMemoryChunkRecoveryAttempt = now;
+  try {
     sessionStorage.setItem(key, String(now));
   } catch {
-    // Continue recovery when session storage is unavailable.
+    // The in-memory guard still prevents an immediate retry loop.
   }
 
   event.preventDefault();
@@ -28,11 +37,7 @@ function recoverFromStaleChunk(event: Event) {
     try {
       if ('caches' in window) {
         const keys = await caches.keys();
-        await Promise.all(
-          keys
-            .filter(cacheName => cacheName.startsWith('retal-app-assets-') || cacheName.startsWith('workbox-precache-'))
-            .map(cacheName => caches.delete(cacheName)),
-        );
+        await Promise.all(staleAssetCacheNames(keys).map(cacheName => caches.delete(cacheName)));
       }
     } catch (error) {
       console.warn('[app] Could not clear stale asset caches:', error, preloadEvent.payload?.message);
