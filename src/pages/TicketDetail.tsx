@@ -92,10 +92,7 @@ export default function TicketDetail() {
     (ticket.assignedSupervisorIds || []).includes(user.uid) ||
     ((ticket.supervisorClosures as any[] | undefined) || []).some(h => h?.supervisorUid === user.uid)
   );
-  const canEditTicket = !!user && (
-    ['admin', 'engineer'].includes(user.role) ||
-    (isSupervisor && supervisorHasTicketRole)
-  );
+  const canEditTicket = !!user && (!isSupervisor || supervisorHasTicketRole);
 
   const [lightbox, setLightbox] = useState<{ items: { url: string; type: 'image' | 'video' }[]; index: number } | null>(null);
 
@@ -244,6 +241,7 @@ export default function TicketDetail() {
   const statusTranslations: Record<string, string> = {
     'open': 'مفتوحة',
     'in-progress': 'قيد التنفيذ',
+    'in_progress': 'قيد التنفيذ',
     'pending': 'معلقة',
     'completed': 'مكتملة',
     'closed': 'مغلقة',
@@ -293,7 +291,7 @@ export default function TicketDetail() {
 
   // ── جلب المشرفين مباشرة من DB عند فتح المودال ──
   useEffect(() => {
-    if (!editOpen || !ticket?.projectId) return;
+    if (!editOpen || !ticket?.projectId || isSupervisor) return;
     setSupervisorsLoading(true);
     fetch(`/api/projects/${ticket.projectId}/supervisors`, {
       headers: getAuthHeaders(),
@@ -302,7 +300,7 @@ export default function TicketDetail() {
       .then(data => setAvailableSupervisors(Array.isArray(data) ? data : []))
       .catch(() => toast.error('تعذر جلب المشرفين'))
       .finally(() => setSupervisorsLoading(false));
-  }, [editOpen, ticket?.projectId]);
+  }, [editOpen, ticket?.projectId, isSupervisor]);
 
   const handleSaveEdit = async () => {
     if (!ticket) return;
@@ -370,8 +368,8 @@ export default function TicketDetail() {
       toast.success(`تم تحديث حالة التذكرة إلى: ${statusTranslations[editStatus] || editStatus}`);
       setEditOpen(false);
       loadData();
-    } catch {
-      toast.error('فشل تحديث التذكرة');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'فشل تحديث التذكرة');
     } finally {
       setEditSaving(false);
     }
