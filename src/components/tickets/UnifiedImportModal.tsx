@@ -5,6 +5,7 @@ import { Label } from '@/components/ui/label';
 import { FileUp, Loader2 } from 'lucide-react';
 import { Project, Client } from '@/types';
 import { ticketsApi, projectsApi } from '@/lib/api';
+import { hasImportResultErrors } from '@/lib/importResultPolicy';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 
@@ -264,7 +265,7 @@ export function UnifiedImportModal({
         parts.push(`🔗 غير مربوطة بعميل: ${unresolvedUnits.reduce((s, u) => s + u.count, 0) + unitsWithoutClient.reduce((s, u) => s + u.count, 0)} — مثال: ${examples} (التفاصيل في الكونسول)`);
       }
       if (reportedErrors > 0) parts.push(`⚠ أخطاء إضافية أثناء الربط أو التحديث: ${reportedErrors}${importErrorExamples.length ? ` — ${importErrorExamples.join('؛ ')}` : ''}`);
-      if (totals.failed > 0 || reportedErrors > 0) {
+      if (hasImportResultErrors(totals.failed, importErrorExamples)) {
         toast.error(`اكتمل الاستيراد جزئياً مع وجود أخطاء. فشل ${totals.failed} تذكرة وأُبلغ عن ${reportedErrors} خطأ إضافي.\n${parts.join('\n')}`);
       } else {
         toast.success(parts.join('\n'));
@@ -348,7 +349,7 @@ export function UnifiedImportModal({
         }
       }
 
-      if (failed > 0 || reportedErrors > 0) {
+      if (hasImportResultErrors(failed, importErrorExamples)) {
         toast.error(`تم حفظ الربط والاستيراد جزئياً: إضافة ${added}، تحديث ${updated}، فشل ${failed} تذكرة، وأخطاء إضافية ${reportedErrors}. ${importErrorExamples.join('؛ ')} راجع سجل الاستيراد قبل إعادة المحاولة.`);
       } else {
         toast.success(`تم حفظ ${resolutionIssues.length} ربط وحدة/عميل، ثم استيراد التذاكر بنجاح. إضافة: ${added}، تحديث: ${updated}`);
