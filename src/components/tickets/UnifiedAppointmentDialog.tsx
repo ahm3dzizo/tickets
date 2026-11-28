@@ -205,6 +205,7 @@ export function UnifiedAppointmentDialog({
   const [rangeDays, setRangeDays] = useState(2);
   const [timeMode, setTimeMode] = useState<string>('custom');
   const [customTime, setCustomTime] = useState('09:00');
+  const [customTimeTouched, setCustomTimeTouched] = useState(false);
 
   // WhatsApp preview
   const [showPreview, setShowPreview] = useState(false);
@@ -476,6 +477,7 @@ export function UnifiedAppointmentDialog({
       setDate(dateStr || todayStr());
       setTimeMode('custom');
       setCustomTime('09:00');
+      setCustomTimeTouched(false);
       setNotes('');
       setSelectedClientId(''); setSelectedUnitId(''); setSelectedUnit('');
       setProjectId(initialProjectId || '');
@@ -499,6 +501,14 @@ export function UnifiedAppointmentDialog({
       else setTimeMode('custom');
     }
   }, [open, isEditMode, primaryTicket?.appointmentTime, timeOptions, timeMode]);
+
+  // For a new calendar appointment, start with the first configured available
+  // slot once project work hours load. Never override a time the user changed.
+  useEffect(() => {
+    if (!open || !isCalendarMode || customTimeTouched || timeMode !== 'custom') return;
+    const firstAvailable = availableTimes(dayHours)[0];
+    if (firstAvailable && customTime !== firstAvailable) setCustomTime(firstAvailable);
+  }, [open, isCalendarMode, customTimeTouched, timeMode, dayHours, customTime]);
 
   // Keep startDate in sync with date when WhatsApp mode is off
   useEffect(() => {
@@ -1261,7 +1271,7 @@ export function UnifiedAppointmentDialog({
               <input
                 type="time"
                 value={timeMode === 'custom' ? customTime : (finalTime || customTime)}
-                onChange={e => { setCustomTime(e.target.value); setTimeMode('custom'); }}
+                onChange={e => { setCustomTime(e.target.value); setCustomTimeTouched(true); setTimeMode('custom'); }}
                 className={cn(
                   "w-full bg-background border rounded-xl h-10 sm:h-11 px-3 text-foreground text-sm transition-colors",
                   dayHours.enabled && !isInsideWorkHours
