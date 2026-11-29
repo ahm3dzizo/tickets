@@ -389,7 +389,7 @@ async function classifyInBackground(
 
     if (!keepManualSupervisors) {
       updateData.assignedSupervisorIds = supervisorIds;
-      updateData.assigneeName = supervisorList[0]?.name || null;
+      updateData.assigneeName = supervisorList.map(supervisor => supervisor.name).filter(Boolean).join("، ") || null;
     }
 
     await prisma.$transaction(async tx => {
