@@ -95,7 +95,7 @@ async function main() {
     }
 
     const supervisorIds = coverage.supervisors.map(supervisor => supervisor.id);
-    const assigneeName = coverage.supervisors[0]?.name || null;
+    const assigneeName = coverage.supervisors.map(supervisor => supervisor.name).filter(Boolean).join("، ") || null;
     const currentIds = uniqueStringList(ticket.assignedSupervisorIds);
 
     if (sameValues(supervisorIds, currentIds) && assigneeName === ticket.assigneeName) {
