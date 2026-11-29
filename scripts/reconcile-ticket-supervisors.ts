@@ -9,7 +9,10 @@ import { REDISTRIBUTABLE_TICKET_STATUSES } from "../server/services/supervisor-r
 const apply = process.argv.includes("--apply");
 
 function sameValues(left: string[], right: string[]): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index]);
+  const rightSet = new Set(right);
+  return left.length === right.length &&
+    rightSet.size === right.length &&
+    left.every(value => rightSet.has(value));
 }
 
 async function main() {
