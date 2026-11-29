@@ -982,7 +982,7 @@ router.post("/", requireAuth, upload.single("file"), async (req: AuthRequest, re
           subTypeId: finalSubTypeId,
           status: inheritWaiting ? "waiting" : status,
           priority: 3,
-          assigneeName: primarySup?.name || null,
+          assigneeName: supervisorList.map(supervisor => supervisor.name).filter(Boolean).join('، ') || null,
           assignedSupervisorIds: supervisorIds,
           detectedTypes: finalTypes,
           closedAt: closedAt ? new Date(closedAt) : null,
