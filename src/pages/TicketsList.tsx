@@ -207,7 +207,7 @@ export default function TicketsList() {
         const primary = supervisors[0];
         if (primary) {
           updates.push(ticketsApi.update(ticket.id, {
-            assigneeName: primary.name, assignedSupervisorId: primary.id,
+            assigneeName: supervisors.map((supervisor: any) => supervisor.name).filter(Boolean).join('، '), assignedSupervisorId: primary.id,
             assignedSupervisorIds: supervisors.map((s: any) => s.id),
             assignedSupervisors: supervisors, detectedTypes: classification.allTypes, type: classification.primaryType,
           }));
