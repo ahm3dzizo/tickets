@@ -22,8 +22,7 @@ test("terminal and management-closed outcomes are never redistributed", () => {
 });
 
 
-test("all active supervisors matching a required specialty are selected without alphabetical ranking", async () => {
-  const { selectAllMatchingSupervisors } = await import("../supervisor-redistribution-policy.js");
+test("all active supervisors matching a required specialty are selected without alphabetical ranking", () => {
   const candidates = Array.from({ length: 10 }, (_, index) => ({
     uid: `supervisor-${index + 1}`,
     displayName: [ "Zed", "Yara", "Xavier", "Waleed", "Tamer", "Samir", "Ramy", "Khaled", "Omar", "Ahmed" ][index],
