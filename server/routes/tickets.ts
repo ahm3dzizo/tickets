@@ -1,4 +1,4 @@
-import {BulkStatusError, checkBulkStatusAccess, planBulkStatus, personalTicketStatus} from '../services/bulk-ticket-status-policy.js';
+import {BulkStatusError, checkBulkStatusAccess, planBulkStatus, planAdminGlobalStatus, personalTicketStatus} from '../services/bulk-ticket-status-policy.js';
 import { Router } from "express";
 import prisma from "../db.js";
 import { AuthRequest, requireAuth, requireAdmin, getRequesterRole, asTrimmedString } from "../auth.js";
@@ -1138,9 +1138,9 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
     if (actor.role === 'supervisor' && hasSupervisorWorkDetails && !isSupervisorWorkStatus) {
       res.status(400).json({error: 'بيانات المقاول والملاحظة يجب أن تكون مرتبطة بحالة المقاول أو الملاحظة.'}); return;
     }
-    if (actor.role !== 'supervisor' && data.status !== undefined &&
+    if (actor.role === 'engineer' && data.status !== undefined &&
         ['closed', 'completed'].includes(normalizeTicketStatus(data.status))) {
-      res.status(409).json({error: 'استخدم مسار الإغلاق لتسجيل دور المشرف والتقرير', code: 'USE_CLOSURE_ENDPOINT'}); return;
+      res.status(409).json({error: 'اختَر أدوار المشرفين من مسار الإغلاق؛ تغيير الحالة المباشر متاح للأدمن.', code: 'USE_CLOSURE_ENDPOINT'}); return;
     }
     if (actor.role === 'supervisor' && data.closureNotes !== undefined &&
         (typeof data.closureNotes !== 'string' || data.closureNotes.length > 10000)) {
@@ -1240,8 +1240,8 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
       maintenanceItems:      data.maintenanceItems     ?? undefined,
       closedAt:              data.closedAt !== undefined
         ? (data.closedAt ? new Date(data.closedAt) : null)
-        : ['absent', 'out_of_scope'].includes(normalizedStatus || '') ? new Date()
-        : normalizedStatus !== undefined && !['closed', 'completed'].includes(normalizedStatus) ? null
+        : normalizedStatus && ['closed', 'completed', 'absent', 'out_of_scope'].includes(normalizedStatus) ? new Date()
+        : normalizedStatus !== undefined ? null
         : undefined,
       description:           data.description          ?? undefined,
       type:                  data.type                 ?? undefined,
@@ -1283,6 +1283,30 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
       }
     }
 
+    if (updatePayload.assignedSupervisorIds !== undefined) {
+      const ids = uniqueStringList(updatePayload.assignedSupervisorIds);
+      if (ids.length !== updatePayload.assignedSupervisorIds.length) {
+        res.status(400).json({error: 'قائمة المشرفين تحتوي على معرفات مكررة أو غير صالحة.', code: 'INVALID_SUPERVISOR_IDS'});
+        return;
+      }
+      if (ids.length > 0) {
+        const valid = await prisma.user.findMany({
+          where: {
+            uid: {in: ids},
+            role: 'supervisor',
+            disabled: false,
+            projects: {some: {id: existingForValidation.projectId || ''}},
+          },
+          select: {uid: true},
+        });
+        if (valid.length !== ids.length) {
+          res.status(400).json({error: 'كل المشرفين المختارين يجب أن يكونوا نشطين ومن نفس مشروع التذكرة.', code: 'SUPERVISOR_PROJECT_MISMATCH'});
+          return;
+        }
+      }
+      updatePayload.assignedSupervisorIds = ids;
+    }
+
     // ── Fetch old values for audit trail ────────────────────────────────────
     const oldTicket = await prisma.ticket.findUnique({
       where: { id: req.params.id },
@@ -1300,12 +1324,12 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
           })) throw new Error('CLOSURE_APPROVAL_PENDING');
       // Special terminal status updates are only valid for non-shared tickets.
       // Shared responsibility must go through the per-supervisor closure workflow.
-      if (normalizedStatus && ['absent', 'out_of_scope'].includes(normalizedStatus) &&
+      if (actor.role !== 'admin' && normalizedStatus && ['absent', 'out_of_scope'].includes(normalizedStatus) &&
           (current.assignedSupervisorIds.length > 1 || closures(current.supervisorClosures).length > 0)) {
         throw new Error('SHARED_TICKET_REQUIRES_CLOSURE_ENDPOINT');
       }
       if (!supervisorExplicit && updatePayload.assignedSupervisorIds) updatePayload.assignedSupervisorIds = updatePayload.assignedSupervisorIds.filter((id: string) => !closures(current.supervisorClosures).some(h => h.supervisorUid === id));
-      if (['closed', 'completed', 'absent', 'out_of_scope'].includes(current.status) && updatePayload.assignedSupervisorIds && !normalizedStatus) throw new Error('REOPEN_STATUS_REQUIRED');
+      if (actor.role !== 'admin' && ['closed', 'completed', 'absent', 'out_of_scope'].includes(current.status) && updatePayload.assignedSupervisorIds && !normalizedStatus) throw new Error('REOPEN_STATUS_REQUIRED');
       if (actor.role === 'supervisor' &&
           !current.assignedSupervisorIds.includes(req.uid!) &&
           !closures(current.supervisorClosures).some(h => h.supervisorUid === req.uid!)) {
@@ -1345,7 +1369,7 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
         delete updatePayload.contractorId;
         delete updatePayload.contractorNote;
         Object.assign(updatePayload, assignment.legacy);
-      } else if (normalizedStatus &&
+      } else if (normalizedStatus && actor.role !== 'admin' &&
           [...new Set([...current.assignedSupervisorIds,
             ...closures(current.supervisorClosures).map(h => h.supervisorUid)])].length > 1) {
         if (current.status !== normalizedStatus) throw new Error('SUPERVISOR_TARGET_REQUIRED');
@@ -1358,10 +1382,19 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
         updatePayload.supervisorStatuses = {};
         if (!supervisorExplicit) updatePayload.assignedSupervisorIds = [...new Set([...current.assignedSupervisorIds, ...closures(current.supervisorClosures).map(h => h.supervisorUid)])];
       }
-      if (normalizedStatus && ['absent', 'out_of_scope'].includes(normalizedStatus)) {
+      if (normalizedStatus && ['absent', 'out_of_scope'].includes(normalizedStatus) && actor.role !== 'admin') {
         checkBulkStatusAccess(actor, [current], 1);
         Object.assign(updatePayload, planBulkStatus(actor, current, normalizedStatus));
       }
+
+      // Admin status changes from the edit dialog are global, internal-only
+      // transitions. A terminal status completes every currently active role
+      // without generating a customer report or bypassing the closure audit.
+      if (actor.role === 'admin' && normalizedStatus &&
+          ['closed', 'completed', 'absent', 'out_of_scope'].includes(normalizedStatus)) {
+        Object.assign(updatePayload, planAdminGlobalStatus(current, normalizedStatus, req.uid!));
+      }
+
       return tx.ticket.update({where: {id: req.params.id}, data: updatePayload});
     });
 

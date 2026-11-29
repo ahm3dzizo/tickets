@@ -10,7 +10,7 @@ import { TypesSelector } from '@/components/tickets/TypesSelector';
 import { UnifiedAppointmentDialog } from '@/components/tickets/UnifiedAppointmentDialog';
 import { ticketEditApi, ProjectSupervisorOption } from '@/lib/ticketEditApi';
 import { classifyTicketMedia, extractTicketMedia, isDisplayableTicketMedia } from '@/lib/ticketMedia';
-import { ticketsApi } from '@/lib/api';
+import { ticketsApi, usersApi } from '@/lib/api';
 import { invalidateTicketCache } from '@/lib/ticketCache';
 import { ticketDetailText } from '@/i18n/ticketDetail';
 import { ticketEditText } from '@/i18n/ticketEdit';
@@ -93,6 +93,7 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
   const [attachmentInput, setAttachmentInput] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [pendingStatusChange, setPendingStatusChange] = useState<{
     newStatus: string;
@@ -101,6 +102,7 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
 
   useEffect(() => {
     if (!open) return;
+    usersApi.getMe().then(user => setIsAdmin(user?.role === 'admin')).catch(() => setIsAdmin(false));
 
     const parsed = extractTicketMedia(ticket.description);
     const initialTypes = ticket.detectedTypes?.length
@@ -267,14 +269,13 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
       const finalLinks = unique([...attachmentLinks, ...uploadedLinks]);
       const finalDescription = [description.trim(), ...finalLinks].filter(Boolean).join('\n');
       const selected = supervisors.filter(item => supervisorIds.includes(item.uid));
-      const primarySupervisor = selected.find(item => item.uid === supervisorIds[0]) ?? selected[0];
       const supervisorsChanged = !sameStringSet(initialSupervisorIds, supervisorIds);
 
       const statusChanged = normalizeStatus(ticket.status) !== status;
-      const needsSupervisorTarget = statusChanged && isSharedTicket && !['closed', 'completed'].includes(status);
+      const needsSupervisorTarget = statusChanged && isSharedTicket && !isAdmin;
 
       await ticketsApi.update(ticket.id, {
-        ...(needsSupervisorTarget ? {} : {status}),
+        ...(statusChanged && !needsSupervisorTarget ? {status} : {}),
         priority: Number.isFinite(Number(priority)) ? Number(priority) : priority,
         description: finalDescription,
         type: types[0],

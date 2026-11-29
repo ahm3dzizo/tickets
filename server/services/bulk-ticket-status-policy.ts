@@ -66,6 +66,32 @@ export function checkBulkStatusAccess(actor: Actor | null, rows: Row[], expected
  * approval request. It affects only ONE supervisor role on a shared ticket.
  * Explicit "إغلاق" / "طلب الإغلاق للجميع" remain independent workflows.
  */
+export function planAdminGlobalStatus(ticket: Row, desired: TicketStatus, actorUid: string) {
+  const history = closures(ticket.supervisorClosures);
+  const activeRoles = [...new Set(ticket.assignedSupervisorIds.filter(Boolean))];
+  const now = new Date();
+  const completed = activeRoles.map(supervisorUid => ({
+    supervisorUid,
+    completedAt: now.toISOString(),
+    completedByUid: actorUid,
+    notes: 'تغيير حالة بواسطة الإدارة من نافذة التعديل - بدون تقرير عميل',
+    items: [],
+  }));
+  return {
+    status: desired,
+    assignedSupervisorIds: [],
+    supervisorClosures: [
+      ...history.filter(entry => !activeRoles.includes(entry.supervisorUid)),
+      ...completed,
+    ],
+    supervisorStatuses: {
+      ...supervisorStatuses(ticket.supervisorStatuses),
+      ...Object.fromEntries(activeRoles.map(uid => [uid, desired])),
+    },
+    closedAt: now,
+  };
+}
+
 export function planBulkStatus(actor: Actor, ticket: Row, desired: TicketStatus, requestedSupervisorUid?: string) {
   const history = closures(ticket.supervisorClosures);
   const roles = [...new Set([...ticket.assignedSupervisorIds, ...history.map(h => h.supervisorUid)])];

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BulkStatusError, checkBulkStatusAccess, planBulkStatus,
+  BulkStatusError, checkBulkStatusAccess, planBulkStatus, planAdminGlobalStatus,
   personalTicketStatus, supervisorStatuses,
 } from '../bulk-ticket-status-policy.js';
 
@@ -173,4 +173,33 @@ test('explicit customer report closure overrides stale internal waiting status f
   };
   assert.equal(personalTicketStatus(afterRealClose, 'a'), 'closed');
   assert.equal(personalTicketStatus(afterRealClose, 'b'), 'open');
+});
+
+
+test('admin global terminal status from edit dialog completes all active roles without a customer report', () => {
+  const updated = planAdminGlobalStatus(shared, 'closed', 'admin-uid');
+  assert.equal(updated.status, 'closed');
+  assert.deepEqual(updated.assignedSupervisorIds, []);
+  assert.deepEqual(updated.supervisorClosures.map(item => item.supervisorUid), ['a', 'b']);
+  assert.ok(updated.supervisorClosures.every(item => item.completedByUid === 'admin-uid'));
+  assert.equal(updated.supervisorStatuses.a, 'closed');
+  assert.equal(updated.supervisorStatuses.b, 'closed');
+  assert.ok(updated.closedAt instanceof Date);
+});
+
+test('admin global terminal status preserves prior completed history and does not duplicate inactive roles', () => {
+  const partiallyClosed = {
+    ...shared,
+    assignedSupervisorIds: ['b'],
+    supervisorClosures: [{
+      supervisorUid: 'a', completedAt: new Date().toISOString(),
+      completedByUid: 'a', notes: 'تم الإنهاء', items: [],
+    }],
+    supervisorStatuses: {a: 'completed'},
+  };
+  const updated = planAdminGlobalStatus(partiallyClosed, 'completed', 'admin-uid');
+  assert.deepEqual(updated.supervisorClosures.map(item => item.supervisorUid), ['a', 'b']);
+  assert.equal(updated.supervisorClosures[0].completedByUid, 'a');
+  assert.equal(updated.supervisorClosures[1].completedByUid, 'admin-uid');
+  assert.deepEqual(updated.assignedSupervisorIds, []);
 });
