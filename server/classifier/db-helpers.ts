@@ -1,4 +1,5 @@
 import prisma from "../db.js";
+import { selectAllMatchingSupervisors } from "../services/supervisor-redistribution-policy.js";
 
 // ── Reference Data Cache ────────────────────────────────────────────────────
 let _refCache: {
@@ -194,37 +195,7 @@ export function selectSupervisorCoverage(
   candidates: SupervisorCandidate[],
   requiredSpecialties: string[]
 ): { supervisors: MatchedSupervisor[]; missingSpecialties: string[] } {
-  const required = uniqueStringList(requiredSpecialties);
-  const available = candidates
-    .filter(user => user.uid && !user.disabled && !user.onLeave)
-    .map(user => ({
-      id: user.uid,
-      name: user.displayName,
-      specialties: getSupervisorSpecialties(user),
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name, "ar") || a.id.localeCompare(b.id));
-
-  const uncovered = new Set(required);
-  const selected: MatchedSupervisor[] = [];
-
-  while (uncovered.size > 0) {
-    const alreadySelected = new Set(selected.map(supervisor => supervisor.id));
-    const ranked = available
-      .filter(supervisor => !alreadySelected.has(supervisor.id))
-      .map(supervisor => ({
-        supervisor,
-        score: supervisor.specialties.filter(specialty => uncovered.has(specialty)).length,
-      }))
-      .filter(item => item.score > 0)
-      .sort((a, b) => b.score - a.score || a.supervisor.name.localeCompare(b.supervisor.name, "ar"));
-
-    const best = ranked[0]?.supervisor;
-    if (!best) break;
-    selected.push(best);
-    for (const specialty of best.specialties) uncovered.delete(specialty);
-  }
-
-  return { supervisors: selected, missingSpecialties: [...uncovered] };
+  return selectAllMatchingSupervisors(candidates, requiredSpecialties);
 }
 
 export async function findSupervisorCoverageDB(projectId: string, requiredSpecialties: string[]) {
