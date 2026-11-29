@@ -65,7 +65,7 @@ export function ReassignSupervisorButton({ ticket, onReassigned, variant = 'butt
     try {
       const selected = allSupervisors.filter(s => selectedIds.includes(s.id));
       await ticketsApi.update(ticket.id, {
-        assigneeName: selected[0]?.name || '',
+        assigneeName: selected.map(supervisor => supervisor.name).filter(Boolean).join('، '),
         assignedSupervisorId: selectedIds[0] || '',
         assignedSupervisorIds: selectedIds,
         assignedSupervisors: selected,

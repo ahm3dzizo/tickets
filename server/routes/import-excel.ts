@@ -923,7 +923,6 @@ router.post("/", requireAuth, upload.single("file"), async (req: AuthRequest, re
         const requiredSpecialties = [...new Set(finalTypes.map((t: string) => typeToSpecialty[t] || "general"))];
         const supervisorList = selectSupervisorCoverage(allSups, requiredSpecialties).supervisors;
         const supervisorIds = supervisorList.map(s => s.id);
-        const primarySup = supervisorList[0];
 
         // Duplicate check (DB)
         const existing = existingMap.get(ticketId);
@@ -954,7 +953,7 @@ router.post("/", requireAuth, upload.single("file"), async (req: AuthRequest, re
               upd.type = finalType;
               upd.typeId = finalTypeId;
               upd.detectedTypes = finalTypes;
-              upd.assigneeName = primarySup?.name || null;
+              upd.assigneeName = supervisorList.map(supervisor => supervisor.name).filter(Boolean).join("، ") || null;
               upd.assignedSupervisorIds = supervisorIds;
             }
             toUpdate.push(upd);
@@ -982,7 +981,7 @@ router.post("/", requireAuth, upload.single("file"), async (req: AuthRequest, re
           subTypeId: finalSubTypeId,
           status: inheritWaiting ? "waiting" : status,
           priority: 3,
-          assigneeName: primarySup?.name || null,
+          assigneeName: supervisorList.map(supervisor => supervisor.name).filter(Boolean).join('، ') || null,
           assignedSupervisorIds: supervisorIds,
           detectedTypes: finalTypes,
           closedAt: closedAt ? new Date(closedAt) : null,

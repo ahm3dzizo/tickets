@@ -389,7 +389,7 @@ async function classifyInBackground(
 
     if (!keepManualSupervisors) {
       updateData.assignedSupervisorIds = supervisorIds;
-      updateData.assigneeName = supervisorList[0]?.name || null;
+      updateData.assigneeName = supervisorList.map(supervisor => supervisor.name).filter(Boolean).join("، ") || null;
     }
 
     await prisma.$transaction(async tx => {
@@ -1278,7 +1278,7 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
           const supervisors     = await findSupervisorsDB(existing.projectId, specialties);
 
           updatePayload.assignedSupervisorIds = supervisors.map((s) => s.id);
-          if (data.contractorId === undefined && data.contractorNote === undefined) updatePayload.assigneeName = supervisors[0]?.name || null;
+          if (data.contractorId === undefined && data.contractorNote === undefined) updatePayload.assigneeName = supervisors.map(supervisor => supervisor.name).filter(Boolean).join("، ") || null;
         } catch { /* non-fatal */ }
       }
     }

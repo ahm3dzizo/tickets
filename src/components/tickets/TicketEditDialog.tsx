@@ -282,7 +282,7 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
         detectedSubTypeIds: subTypeIds,
         ...(supervisorsChanged ? {
           assignedSupervisorIds: supervisorIds,
-          assigneeName: primarySupervisor?.displayName ?? null,
+          assigneeName: selected.map(supervisor => supervisor.displayName).filter(Boolean).join('، ') || null,
         } : {}),
         ...(!needsSupervisorTarget && contractorSelection && contractorSelection.status === status ? contractorSelection : {}),
       });

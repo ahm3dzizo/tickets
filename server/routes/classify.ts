@@ -318,6 +318,7 @@ router.post("/retry-failed", requireAuth, requireAdmin, async (req, res) => {
                     where: { id: ticket.id },
                     data: {
                       assignedSupervisorIds: supervisors.map(s => s.id),
+                      assigneeName: supervisors.map(supervisor => supervisor.name).filter(Boolean).join("، ") || null,
                     },
                   });
                 }
@@ -503,7 +504,6 @@ router.post("/import", requireAuth, async (req, res) => {
       const requiredSpecialties = [...new Set(classification.allTypes.map((t: string) => typeToSpecialty[t] || "general"))];
       const supervisorList = selectSupervisorCoverage(allSups, requiredSpecialties).supervisors;
       const supervisorIds = supervisorList.map(s => s.id);
-      const primarySup = supervisorList[0];
       const priorityNum = raw.priority !== undefined ? parseInt(String(raw.priority), 10) : 3;
 
       ticketsToCreate.push({
@@ -514,7 +514,7 @@ router.post("/import", requireAuth, async (req, res) => {
         issuedAt: raw.issuedAt || null,
         description, type, status: "open",
         priority: isNaN(priorityNum) ? 3 : priorityNum,
-        assigneeName: primarySup?.name || null,
+        assigneeName: supervisorList.map(supervisor => supervisor.name).filter(Boolean).join("، ") || null,
         assignedSupervisorIds: supervisorIds,
         detectedTypes: uniqueStringList(classification.allTypes),
       });

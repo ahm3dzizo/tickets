@@ -207,7 +207,7 @@ export default function TicketsList() {
         const primary = supervisors[0];
         if (primary) {
           updates.push(ticketsApi.update(ticket.id, {
-            assigneeName: primary.name, assignedSupervisorId: primary.id,
+            assigneeName: supervisors.map((supervisor: any) => supervisor.name).filter(Boolean).join('، '), assignedSupervisorId: primary.id,
             assignedSupervisorIds: supervisors.map((s: any) => s.id),
             assignedSupervisors: supervisors, detectedTypes: classification.allTypes, type: classification.primaryType,
           }));
@@ -532,6 +532,7 @@ export default function TicketsList() {
             type: result.primaryType,
             detectedTypes: result.allTypes,
             ...(result.supervisors.length > 0 && {
+              assigneeName: result.supervisors.map(s => s.name).filter(Boolean).join('، '),
               assignedSupervisorId:  result.supervisors[0].id,
               assignedSupervisorIds: result.supervisors.map(s => s.id),
               assignedSupervisors:   result.supervisors.map(s => ({ id: s.id, name: s.name, specialty: s.specialties[0] ?? 'general' })),
