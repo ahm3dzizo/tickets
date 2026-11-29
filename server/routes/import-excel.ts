@@ -923,7 +923,6 @@ router.post("/", requireAuth, upload.single("file"), async (req: AuthRequest, re
         const requiredSpecialties = [...new Set(finalTypes.map((t: string) => typeToSpecialty[t] || "general"))];
         const supervisorList = selectSupervisorCoverage(allSups, requiredSpecialties).supervisors;
         const supervisorIds = supervisorList.map(s => s.id);
-        const primarySup = supervisorList[0];
 
         // Duplicate check (DB)
         const existing = existingMap.get(ticketId);
