@@ -532,6 +532,7 @@ export default function TicketsList() {
             type: result.primaryType,
             detectedTypes: result.allTypes,
             ...(result.supervisors.length > 0 && {
+              assigneeName: result.supervisors.map(s => s.name).filter(Boolean).join('، '),
               assignedSupervisorId:  result.supervisors[0].id,
               assignedSupervisorIds: result.supervisors.map(s => s.id),
               assignedSupervisors:   result.supervisors.map(s => ({ id: s.id, name: s.name, specialty: s.specialties[0] ?? 'general' })),
