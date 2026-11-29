@@ -23,9 +23,10 @@ test("terminal and management-closed outcomes are never redistributed", () => {
 
 
 test("all active supervisors matching a required specialty are selected without alphabetical ranking", () => {
-  const candidates = Array.from({ length: 10 }, (_, index) => ({
+  const names = ["Zed", "Yara", "Xavier", "Waleed", "Tamer", "Samir", "Ramy", "Khaled", "Omar", "Ahmed"] as const;
+  const candidates = names.map((displayName, index) => ({
     uid: `supervisor-${index + 1}`,
-    displayName: [ "Zed", "Yara", "Xavier", "Waleed", "Tamer", "Samir", "Ramy", "Khaled", "Omar", "Ahmed" ][index],
+    displayName,
     specialtiesRef: [{ key: "electrical" }],
   }));
 
@@ -36,8 +37,7 @@ test("all active supervisors matching a required specialty are selected without 
   assert.deepEqual(result.missingSpecialties, []);
 });
 
-test("a multi-specialty ticket is assigned to every matching supervisor across all requested specialties", async () => {
-  const { selectAllMatchingSupervisors } = await import("../supervisor-redistribution-policy.js");
+test("a multi-specialty ticket is assigned to every matching supervisor across all requested specialties", () => {
   const result = selectAllMatchingSupervisors([
     { uid: "electrical-1", displayName: "A", specialtiesRef: [{ key: "electrical" }] },
     { uid: "electrical-2", displayName: "B", specialtiesRef: [{ key: "electrical" }] },
@@ -52,8 +52,7 @@ test("a multi-specialty ticket is assigned to every matching supervisor across a
   assert.deepEqual(result.missingSpecialties, []);
 });
 
-test("disabled and on-leave supervisors are excluded and uncovered specialties are reported", async () => {
-  const { selectAllMatchingSupervisors } = await import("../supervisor-redistribution-policy.js");
+test("disabled and on-leave supervisors are excluded and uncovered specialties are reported", () => {
   const result = selectAllMatchingSupervisors([
     { uid: "disabled", displayName: "A", disabled: true, specialtiesRef: [{ key: "electrical" }] },
     { uid: "on-leave", displayName: "B", onLeave: true, specialtiesRef: [{ key: "plumbing" }] },
