@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   isRedistributableTicketStatus,
   REDISTRIBUTABLE_TICKET_STATUSES,
+  selectAllMatchingSupervisors,
 } from "../supervisor-redistribution-policy.js";
 
 test("only operational non-terminal ticket statuses are eligible for redistribution", () => {
