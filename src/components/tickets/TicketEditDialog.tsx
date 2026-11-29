@@ -94,6 +94,7 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [adminRoleResolved, setAdminRoleResolved] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [pendingStatusChange, setPendingStatusChange] = useState<{
     newStatus: string;
@@ -102,7 +103,12 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
 
   useEffect(() => {
     if (!open) return;
-    usersApi.getMe().then(user => setIsAdmin(user?.role === 'admin')).catch(() => setIsAdmin(false));
+    let active = true;
+    setAdminRoleResolved(false);
+    usersApi.getMe()
+      .then(user => { if (active) setIsAdmin(user?.role === 'admin'); })
+      .catch(() => { if (active) setIsAdmin(false); })
+      .finally(() => { if (active) setAdminRoleResolved(true); });
 
     const parsed = extractTicketMedia(ticket.description);
     const initialTypes = ticket.detectedTypes?.length
@@ -130,6 +136,7 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
     setAttachmentLinks(unique(parsed.items.map(item => item.url)));
     setAttachmentInput('');
     setFiles([]);
+    return () => { active = false; };
   }, [open, ticket]);
 
   useEffect(() => {
@@ -248,7 +255,7 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
   };
 
   const save = async () => {
-    if (!types.length) return;
+    if (!types.length || !adminRoleResolved) return;
     setSaving(true);
 
     try {
@@ -560,7 +567,7 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
         )}
 
         <DialogFooter className="sticky bottom-0 z-20 min-w-0 max-w-full border-t border-border/60 bg-background/95 px-4 py-3 backdrop-blur sm:px-6">
-          <Button onClick={save} disabled={saving || !types.length || !!pendingStatusChange} className="w-full min-w-0 max-w-full rounded-xl sm:w-auto">
+          <Button onClick={save} disabled={saving || !types.length || !adminRoleResolved || !!pendingStatusChange} className="w-full min-w-0 max-w-full rounded-xl sm:w-auto">
             {uploading ? t.uploading : saving ? t.saving : t.save}
           </Button>
         </DialogFooter>
