@@ -318,6 +318,7 @@ router.post("/retry-failed", requireAuth, requireAdmin, async (req, res) => {
                     where: { id: ticket.id },
                     data: {
                       assignedSupervisorIds: supervisors.map(s => s.id),
+                      assigneeName: supervisors.map(supervisor => supervisor.name).filter(Boolean).join("، ") || null,
                     },
                   });
                 }
