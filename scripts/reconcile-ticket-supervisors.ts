@@ -4,9 +4,9 @@ import {
   selectSupervisorCoverage,
   uniqueStringList,
 } from "../server/classifier/db-helpers.js";
+import { REDISTRIBUTABLE_TICKET_STATUSES } from "../server/services/supervisor-redistribution-policy.js";
 
 const apply = process.argv.includes("--apply");
-const includeClosed = process.argv.includes("--all");
 
 function sameValues(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
@@ -16,14 +16,13 @@ async function main() {
   const typeToSpecialty = await buildTypeToSpecialtyMap();
   const [tickets, supervisors] = await Promise.all([
     prisma.ticket.findMany({
-      where: includeClosed ? {} : { status: { notIn: ["closed", "out_of_scope"] } },
+      where: { status: { in: [...REDISTRIBUTABLE_TICKET_STATUSES] } },
       select: {
         id: true,
         ticketId: true,
         projectId: true,
         type: true,
         detectedTypes: true,
-        detectedSubTypeIds: true,
         assignedSupervisorIds: true,
         assigneeName: true,
       },
@@ -53,60 +52,97 @@ async function main() {
   }
 
   let changed = 0;
-  let normalized = 0;
+  let unchanged = 0;
+  let skippedMissingCoverage = 0;
+  let skippedUnclassified = 0;
+  let raceSkipped = 0;
   const missingCounts = new Map<string, number>();
+  const preview: Array<{
+    ticketId: string;
+    projectId: string;
+    previousSupervisorIds: string[];
+    nextSupervisorIds: string[];
+    missingSpecialties: string[];
+  }> = [];
 
   for (const ticket of tickets) {
     const detectedTypes = uniqueStringList(
       ticket.detectedTypes.length > 0 ? ticket.detectedTypes : [ticket.type]
     ).filter(type => type !== "unclassified");
-    const detectedSubTypeIds = uniqueStringList(ticket.detectedSubTypeIds);
     const requiredSpecialties = uniqueStringList(
       detectedTypes.map(type => typeToSpecialty[type] || "general")
     );
+
+    if (requiredSpecialties.length === 0) {
+      skippedUnclassified++;
+      continue;
+    }
+
     const coverage = selectSupervisorCoverage(
       supervisorsByProject.get(ticket.projectId) ?? [],
       requiredSpecialties
     );
-    const supervisorIds = coverage.supervisors.map(supervisor => supervisor.id);
-    const assigneeName = coverage.supervisors[0]?.name || null;
 
     for (const specialty of coverage.missingSpecialties) {
       missingCounts.set(specialty, (missingCounts.get(specialty) ?? 0) + 1);
     }
 
-    const classificationChanged =
-      !sameValues(detectedTypes, ticket.detectedTypes) ||
-      !sameValues(detectedSubTypeIds, ticket.detectedSubTypeIds);
-    const supervisorsChanged =
-      !sameValues(supervisorIds, uniqueStringList(ticket.assignedSupervisorIds)) ||
-      assigneeName !== ticket.assigneeName;
+    // Never remove current responsibility when the project cannot fully cover
+    // the ticket's specialties. Report it for manual follow-up instead.
+    if (coverage.missingSpecialties.length > 0) {
+      skippedMissingCoverage++;
+      continue;
+    }
 
-    if (!classificationChanged && !supervisorsChanged) continue;
+    const supervisorIds = coverage.supervisors.map(supervisor => supervisor.id);
+    const assigneeName = coverage.supervisors[0]?.name || null;
+    const currentIds = uniqueStringList(ticket.assignedSupervisorIds);
+
+    if (sameValues(supervisorIds, currentIds) && assigneeName === ticket.assigneeName) {
+      unchanged++;
+      continue;
+    }
+
     changed++;
-    if (classificationChanged) normalized++;
+    preview.push({
+      ticketId: ticket.ticketId,
+      projectId: ticket.projectId,
+      previousSupervisorIds: currentIds,
+      nextSupervisorIds: supervisorIds,
+      missingSpecialties: [],
+    });
 
     if (apply) {
-      await prisma.ticket.update({
-        where: { id: ticket.id },
+      // Re-check the operational status at write time so a ticket closed or
+      // otherwise transitioned after the scan is not reassigned.
+      const result = await prisma.ticket.updateMany({
+        where: {
+          id: ticket.id,
+          status: { in: [...REDISTRIBUTABLE_TICKET_STATUSES] },
+        },
         data: {
-          detectedTypes,
-          detectedSubTypeIds,
           assignedSupervisorIds: supervisorIds,
           assigneeName,
         },
       });
+      if (result.count === 0) raceSkipped++;
     }
   }
 
   console.log(JSON.stringify({
     mode: apply ? "apply" : "dry-run",
+    eligibleStatuses: REDISTRIBUTABLE_TICKET_STATUSES,
     scanned: tickets.length,
     changed,
-    normalized,
+    unchanged,
+    skippedMissingCoverage,
+    skippedUnclassified,
+    raceSkipped,
     missingSpecialties: Object.fromEntries(
       [...missingCounts.entries()].sort((a, b) => b[1] - a[1])
     ),
+    preview,
+    note: "Only assignment fields are updated. Ticket classification, supervisor closure history, work details, and audit history are not modified.",
   }, null, 2));
 }
 
