@@ -504,7 +504,6 @@ router.post("/import", requireAuth, async (req, res) => {
       const requiredSpecialties = [...new Set(classification.allTypes.map((t: string) => typeToSpecialty[t] || "general"))];
       const supervisorList = selectSupervisorCoverage(allSups, requiredSpecialties).supervisors;
       const supervisorIds = supervisorList.map(s => s.id);
-      const primarySup = supervisorList[0];
       const priorityNum = raw.priority !== undefined ? parseInt(String(raw.priority), 10) : 3;
 
       ticketsToCreate.push({
