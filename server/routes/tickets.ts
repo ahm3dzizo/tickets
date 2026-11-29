@@ -1,4 +1,4 @@
-import {BulkStatusError, checkBulkStatusAccess, planBulkStatus, personalTicketStatus} from '../services/bulk-ticket-status-policy.js';
+import {BulkStatusError, checkBulkStatusAccess, planBulkStatus, planAdminGlobalStatus, personalTicketStatus} from '../services/bulk-ticket-status-policy.js';
 import { Router } from "express";
 import prisma from "../db.js";
 import { AuthRequest, requireAuth, requireAdmin, getRequesterRole, asTrimmedString } from "../auth.js";
@@ -1283,6 +1283,30 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
       }
     }
 
+    if (updatePayload.assignedSupervisorIds !== undefined) {
+      const ids = uniqueStringList(updatePayload.assignedSupervisorIds);
+      if (ids.length !== updatePayload.assignedSupervisorIds.length) {
+        res.status(400).json({error: 'قائمة المشرفين تحتوي على معرفات مكررة أو غير صالحة.', code: 'INVALID_SUPERVISOR_IDS'});
+        return;
+      }
+      if (ids.length > 0) {
+        const valid = await prisma.user.findMany({
+          where: {
+            uid: {in: ids},
+            role: 'supervisor',
+            disabled: false,
+            projects: {some: {id: existingForValidation.projectId || ''}},
+          },
+          select: {uid: true},
+        });
+        if (valid.length !== ids.length) {
+          res.status(400).json({error: 'كل المشرفين المختارين يجب أن يكونوا نشطين ومن نفس مشروع التذكرة.', code: 'SUPERVISOR_PROJECT_MISMATCH'});
+          return;
+        }
+      }
+      updatePayload.assignedSupervisorIds = ids;
+    }
+
     // ── Fetch old values for audit trail ────────────────────────────────────
     const oldTicket = await prisma.ticket.findUnique({
       where: { id: req.params.id },
@@ -1368,33 +1392,7 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
       // without generating a customer report or bypassing the closure audit.
       if (actor.role === 'admin' && normalizedStatus &&
           ['closed', 'completed', 'absent', 'out_of_scope'].includes(normalizedStatus)) {
-        const activeRoles = [...new Set(
-          (updatePayload.assignedSupervisorIds ?? current.assignedSupervisorIds).filter(Boolean),
-        )];
-        const priorClosures = closures(current.supervisorClosures);
-        const now = new Date().toISOString();
-        const completedRoles = activeRoles.map(supervisorUid => ({
-          supervisorUid,
-          completedAt: now,
-          completedByUid: req.uid!,
-          notes: 'تغيير حالة بواسطة الإدارة من نافذة التعديل - بدون تقرير عميل',
-          items: [],
-        }));
-        updatePayload.assignedSupervisorIds = [];
-        updatePayload.supervisorClosures = [
-          ...priorClosures.filter(h => !activeRoles.includes(h.supervisorUid)),
-          ...completedRoles,
-        ];
-        const existingStatuses = current.supervisorStatuses &&
-          typeof current.supervisorStatuses === 'object' &&
-          !Array.isArray(current.supervisorStatuses)
-            ? current.supervisorStatuses as Record<string, string>
-            : {};
-        updatePayload.supervisorStatuses = {
-          ...existingStatuses,
-          ...Object.fromEntries(activeRoles.map(uid => [uid, normalizedStatus])),
-        };
-        updatePayload.closedAt = new Date();
+        Object.assign(updatePayload, planAdminGlobalStatus(current, normalizedStatus, req.uid!));
       }
 
       return tx.ticket.update({where: {id: req.params.id}, data: updatePayload});
