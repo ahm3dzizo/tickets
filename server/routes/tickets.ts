@@ -1324,7 +1324,7 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
           })) throw new Error('CLOSURE_APPROVAL_PENDING');
       // Special terminal status updates are only valid for non-shared tickets.
       // Shared responsibility must go through the per-supervisor closure workflow.
-      if (normalizedStatus && ['absent', 'out_of_scope'].includes(normalizedStatus) &&
+      if (actor.role !== 'admin' && normalizedStatus && ['absent', 'out_of_scope'].includes(normalizedStatus) &&
           (current.assignedSupervisorIds.length > 1 || closures(current.supervisorClosures).length > 0)) {
         throw new Error('SHARED_TICKET_REQUIRES_CLOSURE_ENDPOINT');
       }
