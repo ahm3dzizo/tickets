@@ -515,7 +515,7 @@ router.post("/import", requireAuth, async (req, res) => {
         issuedAt: raw.issuedAt || null,
         description, type, status: "open",
         priority: isNaN(priorityNum) ? 3 : priorityNum,
-        assigneeName: primarySup?.name || null,
+        assigneeName: supervisorList.map(supervisor => supervisor.name).filter(Boolean).join("، ") || null,
         assignedSupervisorIds: supervisorIds,
         detectedTypes: uniqueStringList(classification.allTypes),
       });
