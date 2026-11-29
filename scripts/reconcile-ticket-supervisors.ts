@@ -104,13 +104,15 @@ async function main() {
     }
 
     changed++;
-    preview.push({
-      ticketId: ticket.ticketId,
-      projectId: ticket.projectId,
-      previousSupervisorIds: currentIds,
-      nextSupervisorIds: supervisorIds,
-      missingSpecialties: [],
-    });
+    if (preview.length < 100) {
+      preview.push({
+        ticketId: ticket.ticketId,
+        projectId: ticket.projectId,
+        previousSupervisorIds: currentIds,
+        nextSupervisorIds: supervisorIds,
+        missingSpecialties: [],
+      });
+    }
 
     if (apply) {
       // Re-check the operational status at write time so a ticket closed or
@@ -142,6 +144,8 @@ async function main() {
       [...missingCounts.entries()].sort((a, b) => b[1] - a[1])
     ),
     preview,
+    previewLimit: 100,
+    previewTruncated: changed > preview.length,
     note: "Only assignment fields are updated. Ticket classification, supervisor closure history, work details, and audit history are not modified.",
   }, null, 2));
 }
