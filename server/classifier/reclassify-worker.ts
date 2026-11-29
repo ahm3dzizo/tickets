@@ -195,7 +195,7 @@ async function reclassifyForKeyword(
         ] as string[];
         const supervisors = await findSupervisorsDB(ticket.projectId, specialties);
         updateData.assignedSupervisorIds = supervisors.map((s) => s.id);
-        updateData.assigneeName = supervisors[0]?.name || null;
+        updateData.assigneeName = supervisors.map(supervisor => supervisor.name).filter(Boolean).join("، ") || null;
       } catch { /* non-fatal — type still updated */ }
     }
 
