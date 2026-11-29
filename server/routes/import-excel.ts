@@ -954,7 +954,7 @@ router.post("/", requireAuth, upload.single("file"), async (req: AuthRequest, re
               upd.type = finalType;
               upd.typeId = finalTypeId;
               upd.detectedTypes = finalTypes;
-              upd.assigneeName = primarySup?.name || null;
+              upd.assigneeName = supervisorList.map(supervisor => supervisor.name).filter(Boolean).join("، ") || null;
               upd.assignedSupervisorIds = supervisorIds;
             }
             toUpdate.push(upd);
