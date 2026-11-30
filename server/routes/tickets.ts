@@ -1115,19 +1115,22 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
     if (!actor || actor.disabled || (actor.role !== 'admin' && !actor.projects.some(p => p.id === existingForValidation.projectId))) {
       res.status(403).json({error: 'Forbidden'}); return;
     }
-    const supervisorHasRole = existingForValidation.assignedSupervisorIds.includes(req.uid!) ||
+    const supervisorCurrentlyAssigned = existingForValidation.assignedSupervisorIds.includes(req.uid!);
+    const supervisorHasRole = supervisorCurrentlyAssigned ||
       closures(existingForValidation.supervisorClosures).some(h => h.supervisorUid === req.uid!);
     const requestedStatus = data.status !== undefined ? normalizeTicketStatus(data.status) : undefined;
     const isSupervisorWorkStatus = requestedStatus === 'contractor' || requestedStatus === 'note';
     const hasSupervisorWorkDetails = data.contractorId !== undefined || data.contractorNote !== undefined;
     if (actor.role === 'supervisor' && (!supervisorHasRole ||
-        data.assignedSupervisorIds !== undefined || data.assignedSupervisorId !== undefined ||
-        data.assigneeName !== undefined || data.closedAt !== undefined ||
+        (data.assignedSupervisorIds !== undefined && !supervisorCurrentlyAssigned) ||
+        data.assignedSupervisorId !== undefined ||
+        (data.assigneeName !== undefined && data.assignedSupervisorIds === undefined) ||
+        data.closedAt !== undefined ||
         data.unitId !== undefined || data.clientId !== undefined ||
         (hasSupervisorWorkDetails && !isSupervisorWorkStatus) ||
         data.type !== undefined || data.detectedTypes !== undefined ||
         data.detectedSubTypeIds !== undefined)) {
-      res.status(403).json({error: 'لا يمكنك تعديل بيانات الإسناد أو الوحدة أو العميل أو التصنيف؛ يمكنك تعديل بيانات التذكرة والإغلاق والحالة لدورك فقط.'}); return;
+      res.status(403).json({error: 'تعديل المشرفين متاح للمشرف المسند حاليًا للتذكرة فقط. ولا يمكنك تعديل الوحدة أو العميل أو التصنيف.'}); return;
     }
     if (actor.role === 'supervisor' && requestedStatus === 'contractor' &&
         (typeof data.contractorId !== 'string' || !data.contractorId.trim() ||
@@ -1302,12 +1305,17 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
             disabled: false,
             projects: {some: {id: existingForValidation.projectId || ''}},
           },
-          select: {uid: true},
+          select: {uid: true, displayName: true},
         });
         if (valid.length !== ids.length) {
           res.status(400).json({error: 'كل المشرفين المختارين يجب أن يكونوا نشطين ومن نفس مشروع التذكرة.', code: 'SUPERVISOR_PROJECT_MISMATCH'});
           return;
         }
+        if (actor.role === 'supervisor') {
+          updatePayload.assigneeName = valid.map(supervisor => supervisor.displayName).filter(Boolean).join('، ') || null;
+        }
+      } else if (actor.role === 'supervisor') {
+        updatePayload.assigneeName = null;
       }
       updatePayload.assignedSupervisorIds = ids;
     }
