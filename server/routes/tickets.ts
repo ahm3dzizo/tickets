@@ -746,7 +746,8 @@ router.get("/:id", requireAuth, async (req: AuthRequest, res) => {
     res.status(403).json({ error: "Forbidden" });
     return;
   }
-  if (role === 'supervisor' && !ticket.assignedSupervisorIds.includes(req.uid!) && !closures(ticket.supervisorClosures).some(h => h.supervisorUid === req.uid!)) {res.status(403).json({error: 'Forbidden'}); return;}
+  // Project membership above grants read-only visibility to every project ticket.
+  // Mutating actions still enforce supervisor assignment in their own handlers.
   const [enriched] = await enrichTickets([ticket]);
   res.json({ ...enriched, globalStatus: ticket.status,
     ...(role === 'supervisor' ? {
