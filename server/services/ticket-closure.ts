@@ -58,11 +58,13 @@ export async function closeTickets(uid: string, input: any) {
           ...types.map(row => row.specialty?.key).filter((key): key is string => !!key),
           ...subTypes.map(row => row.specialty?.key).filter((key): key is string => !!key),
         ])];
+        if (!requiredSpecialties.length) requiredSpecialties.push('general');
         const coverage = assignedUsers.map(user => ({
           uid: user.uid,
           specialties: [...new Set([
             ...user.specialtiesRef.map(row => row.key),
             ...user.substituteFor.flatMap(substitute => substitute.specialtiesRef.map(row => row.key)),
+            ...(!user.specialtiesRef.length && user.substituteFor.every(substitute => !substitute.specialtiesRef.length) ? ['general'] : []),
           ])],
         }));
         const delegated = delegatedSupervisorsForProject(ticket.assignedSupervisorIds.filter(id => id !== uid), delegationRows, ticket.projectId);
