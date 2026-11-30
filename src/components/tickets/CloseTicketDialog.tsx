@@ -218,6 +218,9 @@ const isFullClosure =
   closeType === 'normal'
     ? allActiveSupervisorRolesSelected
     : !shared;
+// The browser cannot know standing project delegations or specialty coverage.
+// For supervisors, the server is the source of truth for the final/partial outcome.
+const closureOutcomePending = isSupervisor && closeType === 'normal';
 const askingForAllApprovals = closeType === 'normal' && isSupervisor &&
   closureChoice === 'request_all' && needsOtherApproval;
 const isPartialOnBehalf =
@@ -593,17 +596,19 @@ return (
 <p className="text-xs font-black text-foreground">المشرفون الجاري إنهاء أدوارهم</p>
 <p className="mt-0.5 text-[11px] text-muted-foreground">
 {closeType === 'normal'
-  ? (privileged ? 'حدد مباشرةً المشرفين المطلوب إنهاء أدوارهم' : 'يمكنك إنهاء دورك فقط')
+  ? (privileged ? 'حدد مباشرةً المشرفين المطلوب إنهاء أدوارهم' : 'سيحتسب النظام التخصصات والتفويضات السارية تلقائيًا')
   : 'هذا النوع يغلق التذكرة بالكامل'}
 </p>
 </div>
 <span className={cn(
   'shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black border',
-  isFullClosure
-    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
-    : 'border-amber-500/30 bg-amber-500/10 text-amber-500'
+  closureOutcomePending
+    ? 'border-border bg-muted text-muted-foreground'
+    : isFullClosure
+      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
+      : 'border-amber-500/30 bg-amber-500/10 text-amber-500'
 )}>
-{askingForAllApprovals ? 'طلب موافقات' : isFullClosure ? 'إغلاق كامل' : 'إغلاق جزئي'}
+{askingForAllApprovals ? 'طلب موافقات' : closureOutcomePending ? 'حسب التخصص والتفويض' : isFullClosure ? 'إغلاق كامل' : 'إغلاق جزئي'}
 </span>
 </div>
 
@@ -663,7 +668,9 @@ return (
 )}>
 {askingForAllApprovals
   ? 'سيُقفل دورك ويصل إشعار لباقي المشرفين. التقرير يتوقف على نتيجة التصويت.'
-  : closureModeText}
+  : closureOutcomePending
+    ? 'سيحدد السيرفر الأدوار التي تنتهي بناءً على تخصصك والتفويضات السارية. إذا اكتملت كل التخصصات المطلوبة، سيُنشأ التقرير النهائي ويُرسل للعميل.'
+    : closureModeText}
 </div>
 {isPartialOnBehalf && (
   <p className="text-[11px] text-muted-foreground">سبب الإنهاء بالنيابة مطلوب في الملاحظات.</p>
@@ -856,7 +863,7 @@ closeType === 'normal' ? "grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-1"
 {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : (
 <>
 <Save className="w-4 h-4" />
-<span className="truncate">{askingForAllApprovals ? 'إنهاء دوري وطلب موافقة الجميع' : isFullClosure ? 'تأكيد الإغلاق الكامل' : privileged ? 'تأكيد الإغلاق الجزئي' : 'إنهاء دوري'}</span>
+<span className="truncate">{askingForAllApprovals ? 'إنهاء دوري وطلب موافقة الجميع' : closureOutcomePending ? 'تأكيد الإغلاق حسب التخصص والتفويض' : isFullClosure ? 'تأكيد الإغلاق الكامل' : privileged ? 'تأكيد الإغلاق الجزئي' : 'إنهاء دوري'}</span>
 </>
 )}
 </Button>
