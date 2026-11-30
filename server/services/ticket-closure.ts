@@ -45,7 +45,7 @@ export async function closeTickets(uid: string, input: any) {
         const typeKeys = [...new Set([ticket.type, ...ticket.detectedTypes].filter(Boolean))];
         const [types, subTypes, assignedUsers, delegationRows] = await Promise.all([
           tx.ticketType.findMany({where: {key: {in: typeKeys}}, include: {specialty: {select: {key: true}}}}),
-          tx.ticketSubType.findMany({where: {id: {in: ticket.detectedSubTypeIds}}, include: {specialty: {select: {key: true}}}}),
+          tx.ticketSubType.findMany({where: {id: {in: [...new Set([...ticket.detectedSubTypeIds, ...(ticket.subTypeId ? [ticket.subTypeId] : [])])]}}, include: {specialty: {select: {key: true}}}}),
           tx.user.findMany({
             where: {uid: {in: ticket.assignedSupervisorIds}},
             include: {specialtiesRef: {select: {key: true}}, substituteFor: {include: {specialtiesRef: {select: {key: true}}}}},
