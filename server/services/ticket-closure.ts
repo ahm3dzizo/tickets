@@ -1,5 +1,7 @@
 import prisma from '../db.js';
 import { closures, planClosure, uniqueClosureItems } from './ticket-closure-plan.js';
+import { applySpecialtyClosure, specialtyClosureTargets } from './supervisor-specialty-closure.js';
+import { delegatedSupervisorsForProject } from './closure-approval-delegation.js';
 export { closures } from './ticket-closure-plan.js';
 
 
@@ -20,7 +22,7 @@ export async function closeTickets(uid: string, input: any) {
     if (!actor || actor.disabled) throw new Error('FORBIDDEN');
     // Lock in a consistent order. Re-read after the lock to serialize simultaneous closures/reassignments.
     for (const id of [...ids].sort()) await tx.$queryRaw`SELECT id FROM "Ticket" WHERE id = ${id} FOR UPDATE`;
-    const rows = await tx.ticket.findMany({where: {id: {in: ids}}, include: {client: true, unit: {include: {block: true}}, project: true}});
+    const rows = await tx.ticket.findMany({where: {id: {in: ids}}, include: {client: true, unit: {include: {block: true}}, project: true, ticketType: {include: {specialty: {select: {key: true}}}}, ticketSubType: {include: {specialty: {select: {key: true}}}}}});
     if (rows.length !== ids.length) throw new Error('TICKET_NOT_FOUND');
     if (await tx.ticketClosureApproval.findFirst({
       where: { status: 'pending', ticketIds: { hasSome: ids } }, select: { id: true },
@@ -38,15 +40,49 @@ export async function closeTickets(uid: string, input: any) {
         input.scope === 'selected' ? input.supervisorUids :
         input.scope === 'supervisor' ? input.supervisorUid :
         undefined;
-      const plan = planClosure(
-        ticket.assignedSupervisorIds,
-        closures(ticket.supervisorClosures),
-        actor,
-        input.scope || 'self',
-        closureTarget,
-        notes,
-        items,
-      );
+      let plan: ReturnType<typeof planClosure> | ReturnType<typeof applySpecialtyClosure>;
+      if (actor.role === 'supervisor' && (input.scope || 'self') === 'self') {
+        const typeKeys = [...new Set([ticket.type, ...ticket.detectedTypes].filter(Boolean))];
+        const [types, subTypes, assignedUsers, delegationRows] = await Promise.all([
+          tx.ticketType.findMany({where: {key: {in: typeKeys}}, include: {specialty: {select: {key: true}}}}),
+          tx.ticketSubType.findMany({where: {id: {in: ticket.detectedSubTypeIds}}, include: {specialty: {select: {key: true}}}}),
+          tx.user.findMany({
+            where: {uid: {in: ticket.assignedSupervisorIds}},
+            include: {specialtiesRef: {select: {key: true}}, substituteFor: {include: {specialtiesRef: {select: {key: true}}}}},
+          }),
+          tx.systemSetting.findMany({
+            where: {key: {in: ticket.assignedSupervisorIds.map(id => `supervisor_closure_delegation:${id}`)}},
+          }),
+        ]);
+        const requiredSpecialties = [...new Set([
+          ...types.map(row => row.specialty?.key).filter((key): key is string => !!key),
+          ...subTypes.map(row => row.specialty?.key).filter((key): key is string => !!key),
+        ])];
+        const coverage = assignedUsers.map(user => ({
+          uid: user.uid,
+          specialties: [...new Set([
+            ...user.specialtiesRef.map(row => row.key),
+            ...user.substituteFor.flatMap(substitute => substitute.specialtiesRef.map(row => row.key)),
+          ])],
+        }));
+        const delegated = delegatedSupervisorsForProject(ticket.assignedSupervisorIds.filter(id => id !== uid), delegationRows, ticket.projectId);
+        const targets = specialtyClosureTargets(
+          ticket.assignedSupervisorIds, coverage, requiredSpecialties, uid, [...delegated],
+        );
+        plan = applySpecialtyClosure(
+          ticket.assignedSupervisorIds, closures(ticket.supervisorClosures), targets, uid, notes, items,
+        );
+      } else {
+        plan = planClosure(
+          ticket.assignedSupervisorIds,
+          closures(ticket.supervisorClosures),
+          actor,
+          input.scope || 'self',
+          closureTarget,
+          notes,
+          items,
+        );
+      }
       results.push({id: ticket.id, final: plan.final, changed: plan.changed});
       if (!plan.changed) continue;
       const allItems = uniqueClosureItems([
