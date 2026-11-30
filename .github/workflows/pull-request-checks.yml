@@ -29,6 +29,8 @@ jobs:
         run: npm run test:supervisor-reconcile
       - name: Test supervisor closure
         run: npm run test:supervisor-close
+      - name: Test project ticket visibility
+        run: npm run test:project-ticket-visibility
       - name: Test warranty import normalization
         run: npm run test:warranty-import
       - name: Test AI classifier provider fallback policy
