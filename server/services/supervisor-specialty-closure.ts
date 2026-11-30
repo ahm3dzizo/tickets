@@ -27,8 +27,13 @@ export function specialtyClosureTargets(
   // The actor always completes their own assigned responsibility.
   if (active.has(actorUid)) completed.add(actorUid);
 
-  // A standing delegation is explicit pre-authorization by the delegator.
+  // A project delegation is a standing authorization for any supervisor in
+  // that project to complete the delegator's ticket, even when the delegate
+  // was not originally assigned to it. The caller has already verified that
+  // the actor is a supervisor and a member of the ticket's project.
+  const actingAsProjectDelegate = delegatedUids.length > 0;
   for (const uid of delegatedUids) if (active.has(uid)) completed.add(uid);
+  if (actingAsProjectDelegate) completed.add(actorUid);
 
   // The acting supervisor completes all required specialties they cover.
   const covered = [...required].filter(key => actorSpecialties.has(key));
@@ -41,7 +46,11 @@ export function specialtyClosureTargets(
   // A supervisor assigned to this ticket must be authorized for at least one
   // required specialty, either directly or as an approved substitute.
   if (!completed.has(actorUid)) throw new Error('SUPERVISOR_NOT_ACTIVE');
-  return activeUids.filter(uid => completed.has(uid));
+  const targets = activeUids.filter(uid => completed.has(uid));
+  // Keep an audit-history entry for the delegate who actually performed the
+  // work, even though they were not an active assignee on this ticket.
+  if (actingAsProjectDelegate && !targets.includes(actorUid)) targets.push(actorUid);
+  return targets;
 }
 
 export function applySpecialtyClosure(
