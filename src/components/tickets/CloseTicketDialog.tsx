@@ -572,8 +572,8 @@ return (
         <button type="button" onClick={() => setClosureChoice('self')}
           className={cn('rounded-xl border p-3 text-right text-xs',
             closureChoice === 'self' ? 'border-emerald-500 bg-emerald-500/10 font-black text-foreground' : 'border-border text-muted-foreground')}>
-          إنهاء دوري فقط
-          <small className="mt-1 block font-normal">التذكرة تظل مفتوحة للمشرفين الآخرين؛ بدون تقرير نهائي.</small>
+          إغلاق دوري وفق التخصص والتفويض
+          <small className="mt-1 block font-normal">سيُنهي النظام الأدوار التي يغطيها تخصصك أو التفويض الساري، وقد يكتمل الإغلاق النهائي.</small>
         </button>
         <button type="button" onClick={() => setClosureChoice('request_all')}
           className={cn('rounded-xl border p-3 text-right text-xs',
@@ -593,7 +593,7 @@ return (
 <div className="rounded-2xl border border-border bg-muted/10 p-3 text-right space-y-3">
 <div className="flex items-center justify-between gap-3">
 <div>
-<p className="text-xs font-black text-foreground">المشرفون الجاري إنهاء أدوارهم</p>
+<p className="text-xs font-black text-foreground">المشرفون المسندون حاليًا</p>
 <p className="mt-0.5 text-[11px] text-muted-foreground">
 {closeType === 'normal'
   ? (privileged ? 'حدد مباشرةً المشرفين المطلوب إنهاء أدوارهم' : 'سيحتسب النظام التخصصات والتفويضات السارية تلقائيًا')
@@ -662,9 +662,11 @@ return (
 
 <div className={cn(
   'rounded-xl border px-3 py-2.5 text-xs font-bold',
-  isFullClosure
-    ? 'border-emerald-500/25 bg-emerald-500/8 text-emerald-500'
-    : 'border-amber-500/25 bg-amber-500/8 text-amber-500'
+  closureOutcomePending
+    ? 'border-border bg-muted text-muted-foreground'
+    : isFullClosure
+      ? 'border-emerald-500/25 bg-emerald-500/8 text-emerald-500'
+      : 'border-amber-500/25 bg-amber-500/8 text-amber-500'
 )}>
 {askingForAllApprovals
   ? 'سيُقفل دورك ويصل إشعار لباقي المشرفين. التقرير يتوقف على نتيجة التصويت.'
