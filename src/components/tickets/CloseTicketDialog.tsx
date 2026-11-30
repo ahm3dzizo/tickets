@@ -451,6 +451,7 @@ const batches = askingForAllApprovals
   ? [selectedTickets.map(t => t.id)]
   : groups;
 let approvalRequests: Array<{status: string}> = [];
+let closeResults: Array<{final: boolean}> = [];
 for (const ticketIds of batches) {
   const batchItems = maintItems.filter(item => ticketIds.includes(item.ticketId))
     .map(({description,status}) => ({description,status}));
@@ -483,23 +484,28 @@ for (const ticketIds of batches) {
       : error.error || 'فشل إنهاء الدور أو إرسال طلب الموافقة');
     return;
   }
+  const result = await response.json().catch(() => ({}));
   if (askingForAllApprovals) {
-    const result = await response.json().catch(() => ({}));
     approvalRequests = Array.isArray(result.requests) ? result.requests : [];
+  } else {
+    closeResults.push(...(Array.isArray(result.results) ? result.results : []));
   }
 }
+const closureFullyClosed = closeResults.length > 0
+  ? closeResults.every(result => result.final === true)
+  : isFullClosure;
 const hasPendingApprovals = askingForAllApprovals && approvalRequests.some(request => request.status === 'pending');
 const approvalFullyClosed = askingForAllApprovals && approvalRequests.length > 0 && approvalRequests.every(request => request.status === 'approved');
 toast.success(askingForAllApprovals
   ? hasPendingApprovals
     ? 'تم إنهاء دورك وإرسال طلبات الموافقة للمشرفين. تقرير العميل معلّق حتى ردهم.'
     : 'تم الإغلاق النهائي وفق التفويضات المسبقة وجدولة التقرير للعميل.'
-  : isFullClosure
+  : closureFullyClosed
     ? 'تم الإغلاق النهائي وجدولة التقرير للعميل'
-    : 'تم إنهاء دورك مع إبقاء أدوار زملائك مفتوحة.');
+    : 'تم إنهاء مسؤوليتك عن التخصصات التي تغطيها، وتبقى تخصصات أخرى مفتوحة.');
 onSuccess({
   ticketIds: selectedTickets.map(ticket => ticket.id),
-  final: askingForAllApprovals ? approvalFullyClosed : isFullClosure,
+  final: askingForAllApprovals ? approvalFullyClosed : closureFullyClosed,
   closeType,
 }); onOpenChange(false); return;
 } catch (error) {
