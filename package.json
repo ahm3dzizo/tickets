@@ -20,7 +20,8 @@
     "delete-tickets": "npx tsx scripts/delete-tickets.ts",
     "delete-tickets:dry": "npx tsx scripts/delete-tickets.ts --dry-run",
     "test:warranty-import": "node --import tsx --test server/services/__tests__/warranty-import.test.ts",
-    "test:classifier-policy": "node --import tsx --test server/classifier/__tests__/provider-policy.test.ts"
+    "test:classifier-policy": "node --import tsx --test server/classifier/__tests__/provider-policy.test.ts",
+    "test:supervisor-ticket-assignment": "node --import tsx --test server/services/__tests__/supervisor-ticket-assignment-policy.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.0",
