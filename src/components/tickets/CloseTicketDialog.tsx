@@ -427,12 +427,9 @@ if (privileged && !isFullClosure && selectedTickets.some(ticket =>
   toast.error('المشرف المختار ليس نشطاً على كل التذاكر؛ اقفل تذاكر كل مجموعة مشرفين بشكل منفصل.');
   return;
 }
-if (!privileged && !askingForAllApprovals && selectedTickets.some(ticket =>
-  !(ticket.assignedSupervisorIds || []).includes(user?.uid || '')
-)) {
-  toast.error('بعض التذاكر لم تعد مسندة إليك؛ حدّث القائمة وأعد اختيار تذاكرك النشطة.');
-  return;
-}
+// Project-level delegation is verified by the server. Do not reject an
+// unassigned supervisor here: an active assignee may have delegated this
+// project's tickets to any supervisor in the same project.
 if (askingForAllApprovals && !maintItems.some(item => item.description.trim())) {
   toast.error('يجب توثيق الأعمال التي أنهيتها قبل إرسال طلب الموافقة.');
   return;
