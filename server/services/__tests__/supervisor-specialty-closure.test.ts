@@ -70,3 +70,27 @@ test('a standing project delegate closes the delegator role through the same ser
   assert.deepEqual(plan.active, []);
   assert.equal(plan.final, true);
 });
+
+
+test('any supervisor in the project can close an unassigned ticket when an active assignee enabled project delegation', () => {
+  const active = ['delegator', 'other-assignee'];
+  const settings = [{
+    key: 'supervisor_closure_delegation:delegator',
+    value: {projects: {'project-1': true}},
+  }];
+  const delegated = delegatedSupervisorsForProject(active, settings, 'project-1');
+  const targets = specialtyClosureTargets(
+    active,
+    [{uid:'delegator', specialties:['electrical']}, {uid:'other-assignee', specialties:['plumbing']}],
+    ['electrical', 'plumbing'],
+    'project-supervisor-not-assigned',
+    [...delegated],
+  );
+  assert.deepEqual(targets, ['delegator', 'project-supervisor-not-assigned']);
+  const plan = applySpecialtyClosure(active, [], targets, 'project-supervisor-not-assigned', 'تم الإصلاح', [
+    {description:'إصلاح المشكلة',status:'تم'},
+  ]);
+  assert.deepEqual(plan.active, ['other-assignee']);
+  assert.equal(plan.final, false);
+  assert.ok(plan.history.some(row => row.supervisorUid === 'project-supervisor-not-assigned' && row.completedByUid === 'project-supervisor-not-assigned'));
+});
