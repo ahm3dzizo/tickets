@@ -226,6 +226,7 @@ export const ticketsApi = {
     unitId?: string;
     contractorId?: string;
     includeDirectAppts?: boolean;
+    scope?: 'project';
   }) => {
     const q = new URLSearchParams();
     if (params?.projectId)    q.set('projectId', params.projectId);
@@ -236,6 +237,7 @@ export const ticketsApi = {
     if (params?.unitId)       q.set('unitId', params.unitId);
     if (params?.contractorId) q.set('contractorId', params.contractorId);
     if (params?.includeDirectAppts) q.set('includeDirectAppts', 'true');
+    if (params?.scope) q.set('scope', params.scope);
     const qs = q.toString();
     return get<any[]>(`/tickets${qs ? `?${qs}` : ''}`);
   },
