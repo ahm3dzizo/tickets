@@ -60,7 +60,7 @@ export default function ProjectDetail() {
     try {
       const [projectData, allTickets, projectClients, allUsers] = await Promise.all([
         projectsApi.get(id),
-        ticketsApi.getAll({ projectId: id }),
+        ticketsApi.getAll({ projectId: id, scope: 'project' }),
         clientsApi.getByProject(id),
         usersApi.getAll(),
       ]);

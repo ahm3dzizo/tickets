@@ -1,4 +1,5 @@
 import {BulkStatusError, checkBulkStatusAccess, planBulkStatus, planAdminGlobalStatus, personalTicketStatus} from '../services/bulk-ticket-status-policy.js';
+import { canViewAllProjectTickets } from '../services/project-ticket-visibility.js';
 import { Router } from "express";
 import prisma from "../db.js";
 import { AuthRequest, requireAuth, requireAdmin, getRequesterRole, asTrimmedString } from "../auth.js";
@@ -464,11 +465,14 @@ router.get("/", requireAuth, async (req: AuthRequest, res) => {
   });
   const userProjectIds = currentUser?.projects.map(p => p.id) || [];
 
-  const { projectId, projectIds, supervisorId, status, clientId, unitId, contractorId } = req.query as Record<string, string>;
+  const { projectId, projectIds, supervisorId, status, clientId, unitId, contractorId, scope } = req.query as Record<string, string>;
   const where: any = {};
+  const projectWideSupervisorView = canViewAllProjectTickets(role, scope, projectId, userProjectIds);
   if (projectId) where.projectId = projectId;
   if (projectIds) where.projectId = { in: projectIds.split(",") };
-  if (role === 'supervisor') {
+  if (role === 'supervisor' && !projectWideSupervisorView) {
+    // The normal Tickets page remains limited to this supervisor's own work.
+    // Project pages opt into the full project list only after membership is verified.
     where.OR = [{assignedSupervisorIds: {has: req.uid!}}, {supervisorClosures: {array_contains: [{supervisorUid: req.uid!}]}}];
   } else if (supervisorId) where.assignedSupervisorIds = { has: supervisorId };
   if (status && role !== 'supervisor') where.status = status;
@@ -742,7 +746,8 @@ router.get("/:id", requireAuth, async (req: AuthRequest, res) => {
     res.status(403).json({ error: "Forbidden" });
     return;
   }
-  if (role === 'supervisor' && !ticket.assignedSupervisorIds.includes(req.uid!) && !closures(ticket.supervisorClosures).some(h => h.supervisorUid === req.uid!)) {res.status(403).json({error: 'Forbidden'}); return;}
+  // Project membership above grants read-only visibility to every project ticket.
+  // Mutating actions still enforce supervisor assignment in their own handlers.
   const [enriched] = await enrichTickets([ticket]);
   res.json({ ...enriched, globalStatus: ticket.status,
     ...(role === 'supervisor' ? {
