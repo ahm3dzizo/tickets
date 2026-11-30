@@ -94,6 +94,8 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isSupervisor, setIsSupervisor] = useState(false);
+  const [canEditSupervisors, setCanEditSupervisors] = useState(false);
   const [adminRoleResolved, setAdminRoleResolved] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [pendingStatusChange, setPendingStatusChange] = useState<{
@@ -106,7 +108,15 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
     let active = true;
     setAdminRoleResolved(false);
     usersApi.getMe()
-      .then(user => { if (active) setIsAdmin(user?.role === 'admin'); })
+      .then(user => {
+        if (!active) return;
+        setIsAdmin(user?.role === 'admin');
+        setIsSupervisor(user?.role === 'supervisor');
+        const assignedIds = ticket.assignedSupervisorIds?.length
+          ? ticket.assignedSupervisorIds
+          : ticket.assignedSupervisorId ? [ticket.assignedSupervisorId] : [];
+        setCanEditSupervisors(user?.role !== 'supervisor' || assignedIds.includes(user?.uid));
+      })
       .catch(() => { if (active) setIsAdmin(false); })
       .finally(() => { if (active) setAdminRoleResolved(true); });
 
@@ -285,12 +295,14 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
         ...(statusChanged && !needsSupervisorTarget ? {status} : {}),
         priority: Number.isFinite(Number(priority)) ? Number(priority) : priority,
         description: finalDescription,
-        type: types[0],
-        detectedTypes: types,
-        detectedSubTypeIds: subTypeIds,
-        ...(supervisorsChanged ? {
+        ...(!isSupervisor ? {
+          type: types[0],
+          detectedTypes: types,
+          detectedSubTypeIds: subTypeIds,
+        } : {}),
+        ...(supervisorsChanged && canEditSupervisors ? {
           assignedSupervisorIds: supervisorIds,
-          assigneeName: selected.map(supervisor => supervisor.displayName).filter(Boolean).join('، ') || null,
+          ...(!isSupervisor ? {assigneeName: selected.map(supervisor => supervisor.displayName).filter(Boolean).join('، ') || null} : {}),
         } : {}),
         ...(!needsSupervisorTarget && contractorSelection && contractorSelection.status === status ? contractorSelection : {}),
       });
@@ -403,6 +415,7 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
 
           <div className="min-w-0 max-w-full space-y-2 overflow-hidden rounded-2xl border border-border/60 p-3 sm:p-4">
             <p className="text-xs font-bold text-muted-foreground">{t.supervisors}</p>
+            {isSupervisor && !canEditSupervisors && <p className="text-[11px] text-muted-foreground">تعديل المشرفين متاح للمشرفين المسندين حاليًا للتذكرة فقط.</p>}
             {supervisorsLoading ? (
               <p className="text-xs text-muted-foreground">{t.supervisorsLoading}</p>
             ) : supervisors.length ? (
@@ -414,8 +427,9 @@ export function TicketEditDialog({ open, onOpenChange, ticket, onSaved }: Ticket
                       key={supervisor.uid}
                       type="button"
                       onClick={() => toggleSupervisor(supervisor.uid)}
+                      disabled={!canEditSupervisors || supervisorsLoading || saving}
                       className={cn(
-                        'flex min-w-0 max-w-full items-center justify-between gap-3 overflow-hidden rounded-xl border px-3 py-2.5 text-right transition-colors',
+                        'flex min-w-0 max-w-full items-center justify-between gap-3 overflow-hidden rounded-xl border px-3 py-2.5 text-right transition-colors disabled:cursor-not-allowed disabled:opacity-60',
                         selected ? 'border-primary/35 bg-primary/10 text-primary' : 'border-border bg-background hover:bg-muted/50',
                       )}
                     >
