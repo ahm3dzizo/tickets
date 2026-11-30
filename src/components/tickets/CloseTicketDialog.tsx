@@ -218,6 +218,9 @@ const isFullClosure =
   closeType === 'normal'
     ? allActiveSupervisorRolesSelected
     : !shared;
+// The browser cannot know standing project delegations or specialty coverage.
+// For supervisors, the server is the source of truth for the final/partial outcome.
+const closureOutcomePending = isSupervisor && closeType === 'normal';
 const askingForAllApprovals = closeType === 'normal' && isSupervisor &&
   closureChoice === 'request_all' && needsOtherApproval;
 const isPartialOnBehalf =
@@ -569,8 +572,8 @@ return (
         <button type="button" onClick={() => setClosureChoice('self')}
           className={cn('rounded-xl border p-3 text-right text-xs',
             closureChoice === 'self' ? 'border-emerald-500 bg-emerald-500/10 font-black text-foreground' : 'border-border text-muted-foreground')}>
-          إنهاء دوري فقط
-          <small className="mt-1 block font-normal">التذكرة تظل مفتوحة للمشرفين الآخرين؛ بدون تقرير نهائي.</small>
+          إغلاق دوري وفق التخصص والتفويض
+          <small className="mt-1 block font-normal">سيُنهي النظام الأدوار التي يغطيها تخصصك أو التفويض الساري، وقد يكتمل الإغلاق النهائي.</small>
         </button>
         <button type="button" onClick={() => setClosureChoice('request_all')}
           className={cn('rounded-xl border p-3 text-right text-xs',
@@ -590,20 +593,22 @@ return (
 <div className="rounded-2xl border border-border bg-muted/10 p-3 text-right space-y-3">
 <div className="flex items-center justify-between gap-3">
 <div>
-<p className="text-xs font-black text-foreground">المشرفون الجاري إنهاء أدوارهم</p>
+<p className="text-xs font-black text-foreground">المشرفون المسندون حاليًا</p>
 <p className="mt-0.5 text-[11px] text-muted-foreground">
 {closeType === 'normal'
-  ? (privileged ? 'حدد مباشرةً المشرفين المطلوب إنهاء أدوارهم' : 'يمكنك إنهاء دورك فقط')
+  ? (privileged ? 'حدد مباشرةً المشرفين المطلوب إنهاء أدوارهم' : 'سيحتسب النظام التخصصات والتفويضات السارية تلقائيًا')
   : 'هذا النوع يغلق التذكرة بالكامل'}
 </p>
 </div>
 <span className={cn(
   'shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black border',
-  isFullClosure
-    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
-    : 'border-amber-500/30 bg-amber-500/10 text-amber-500'
+  closureOutcomePending
+    ? 'border-border bg-muted text-muted-foreground'
+    : isFullClosure
+      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
+      : 'border-amber-500/30 bg-amber-500/10 text-amber-500'
 )}>
-{askingForAllApprovals ? 'طلب موافقات' : isFullClosure ? 'إغلاق كامل' : 'إغلاق جزئي'}
+{askingForAllApprovals ? 'طلب موافقات' : closureOutcomePending ? 'حسب التخصص والتفويض' : isFullClosure ? 'إغلاق كامل' : 'إغلاق جزئي'}
 </span>
 </div>
 
@@ -657,13 +662,17 @@ return (
 
 <div className={cn(
   'rounded-xl border px-3 py-2.5 text-xs font-bold',
-  isFullClosure
-    ? 'border-emerald-500/25 bg-emerald-500/8 text-emerald-500'
-    : 'border-amber-500/25 bg-amber-500/8 text-amber-500'
+  closureOutcomePending
+    ? 'border-border bg-muted text-muted-foreground'
+    : isFullClosure
+      ? 'border-emerald-500/25 bg-emerald-500/8 text-emerald-500'
+      : 'border-amber-500/25 bg-amber-500/8 text-amber-500'
 )}>
 {askingForAllApprovals
   ? 'سيُقفل دورك ويصل إشعار لباقي المشرفين. التقرير يتوقف على نتيجة التصويت.'
-  : closureModeText}
+  : closureOutcomePending
+    ? 'سيحدد السيرفر الأدوار التي تنتهي بناءً على تخصصك والتفويضات السارية. إذا اكتملت كل التخصصات المطلوبة، سيُنشأ التقرير النهائي ويُرسل للعميل.'
+    : closureModeText}
 </div>
 {isPartialOnBehalf && (
   <p className="text-[11px] text-muted-foreground">سبب الإنهاء بالنيابة مطلوب في الملاحظات.</p>
@@ -856,7 +865,7 @@ closeType === 'normal' ? "grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-1"
 {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : (
 <>
 <Save className="w-4 h-4" />
-<span className="truncate">{askingForAllApprovals ? 'إنهاء دوري وطلب موافقة الجميع' : isFullClosure ? 'تأكيد الإغلاق الكامل' : privileged ? 'تأكيد الإغلاق الجزئي' : 'إنهاء دوري'}</span>
+<span className="truncate">{askingForAllApprovals ? 'إنهاء دوري وطلب موافقة الجميع' : closureOutcomePending ? 'تأكيد الإغلاق حسب التخصص والتفويض' : isFullClosure ? 'تأكيد الإغلاق الكامل' : privileged ? 'تأكيد الإغلاق الجزئي' : 'إنهاء دوري'}</span>
 </>
 )}
 </Button>

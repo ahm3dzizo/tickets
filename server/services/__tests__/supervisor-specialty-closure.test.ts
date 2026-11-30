@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {applySpecialtyClosure, specialtyClosureTargets} from '../supervisor-specialty-closure.js';
+import {delegatedSupervisorsForProject} from '../closure-approval-delegation.js';
 
 test('one of multiple supervisors assigned to the same specialty completes that specialty for all peers', () => {
   const targets = specialtyClosureTargets(
@@ -44,4 +45,28 @@ test('rejects an actor who is neither assigned nor covering an assigned specialt
     ['a','b'], [{uid:'a',specialties:['plumbing']},{uid:'b',specialties:['electrical']}],
     ['plumbing','electrical'], 'outsider',
   ), /SUPERVISOR_NOT_ACTIVE/);
+});
+
+test('a standing project delegate closes the delegator role through the same server policy', () => {
+  const active = ['delegate', 'delegator'];
+  const settings = [{
+    key: 'supervisor_closure_delegation:delegator',
+    value: {projects: {'project-1': true}},
+  }];
+  const delegated = delegatedSupervisorsForProject(
+    active.filter(uid => uid !== 'delegate'), settings, 'project-1',
+  );
+  const targets = specialtyClosureTargets(
+    active,
+    [{uid:'delegate', specialties:['plumbing']}, {uid:'delegator', specialties:['electrical']}],
+    ['plumbing','electrical'],
+    'delegate',
+    [...delegated],
+  );
+  assert.deepEqual(targets, ['delegate','delegator']);
+  const plan = applySpecialtyClosure(active, [], targets, 'delegate', 'تم الإصلاح', [
+    {description:'إصلاح المشكلة',status:'تم'},
+  ]);
+  assert.deepEqual(plan.active, []);
+  assert.equal(plan.final, true);
 });
