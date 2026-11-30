@@ -1,5 +1,6 @@
 import {BulkStatusError, checkBulkStatusAccess, planBulkStatus, planAdminGlobalStatus, personalTicketStatus} from '../services/bulk-ticket-status-policy.js';
 import { canViewAllProjectTickets } from '../services/project-ticket-visibility.js';
+import { canEditTicketSupervisors } from '../services/supervisor-ticket-assignment-policy.js';
 import { Router } from "express";
 import prisma from "../db.js";
 import { AuthRequest, requireAuth, requireAdmin, getRequesterRole, asTrimmedString } from "../auth.js";
@@ -1122,7 +1123,7 @@ router.put("/:id", requireAuth, async (req: AuthRequest, res) => {
     const isSupervisorWorkStatus = requestedStatus === 'contractor' || requestedStatus === 'note';
     const hasSupervisorWorkDetails = data.contractorId !== undefined || data.contractorNote !== undefined;
     if (actor.role === 'supervisor' && (!supervisorHasRole ||
-        (data.assignedSupervisorIds !== undefined && !supervisorCurrentlyAssigned) ||
+        (data.assignedSupervisorIds !== undefined && !canEditTicketSupervisors(actor.role, req.uid!, existingForValidation.assignedSupervisorIds)) ||
         data.assignedSupervisorId !== undefined ||
         (data.assigneeName !== undefined && data.assignedSupervisorIds === undefined) ||
         data.closedAt !== undefined ||
