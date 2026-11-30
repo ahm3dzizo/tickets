@@ -31,6 +31,8 @@ jobs:
         run: npm run test:supervisor-close
       - name: Test project ticket visibility
         run: npm run test:project-ticket-visibility
+      - name: Test supervisor ticket assignment permissions
+        run: npm run test:supervisor-ticket-assignment
       - name: Test warranty import normalization
         run: npm run test:warranty-import
       - name: Test AI classifier provider fallback policy
