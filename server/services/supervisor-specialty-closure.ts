@@ -24,6 +24,9 @@ export function specialtyClosureTargets(
   const required = new Set(requiredSpecialties);
   const completed = new Set<string>();
 
+  // The actor always completes their own assigned responsibility.
+  if (active.has(actorUid)) completed.add(actorUid);
+
   // A standing delegation is explicit pre-authorization by the delegator.
   for (const uid of delegatedUids) if (active.has(uid)) completed.add(uid);
 
