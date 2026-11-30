@@ -96,7 +96,7 @@ export async function closeTickets(uid: string, input: any) {
         assignedSupervisorIds: plan.active, supervisorClosures: plan.history,
         status: plan.final ? 'closed' : 'in_progress', closedAt: plan.final ? new Date() : null,
         ...(plan.final ? {maintenanceItems: allItems.length ? allItems : items, closureNotes: allNotes || notes} : {}),
-      }, include: {client: true, unit: {include: {block: true}}, project: true}});
+      }, include: {client: true, unit: {include: {block: true}}, project: true, ticketType: {include: {specialty: {select: {key: true}}}}, ticketSubType: {include: {specialty: {select: {key: true}}}}}});
       await tx.ticketAudit.create({data: {
         ticketId: ticket.id,
         field: plan.final ? 'إغلاق كامل للتذكرة' : 'إنهاء دور مشرف',
