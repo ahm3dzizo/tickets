@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { MessageSquare, X, Loader2, CheckCircle2, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -145,16 +146,16 @@ export function WhatsAppBanner() {
       </div>
 
       {/* ── Dialog ─────────────────────────────────────────────────────── */}
-      {dialogOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+      {dialogOpen && createPortal(
+        <div className="fixed inset-0 z-[10000] isolate flex items-center justify-center overflow-y-auto overscroll-contain bg-black/60 p-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-[calc(env(safe-area-inset-bottom)+1rem)] backdrop-blur-sm">
           {/* Backdrop */}
           <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            className="absolute inset-0"
             onClick={() => step !== 'verifying' && setDialogOpen(false)}
           />
 
           {/* Panel */}
-          <div className="relative bg-card border border-border rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-5 animate-in fade-in zoom-in-95 duration-200">
+          <div className="relative my-auto max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-3xl border border-border bg-card p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-200">
             {/* Header */}
             <div className="flex items-center justify-between">
               <button
@@ -278,7 +279,8 @@ export function WhatsAppBanner() {
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
