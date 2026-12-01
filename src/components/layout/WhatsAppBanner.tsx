@@ -50,6 +50,11 @@ export function WhatsAppBanner() {
     });
 
     socket.on(`wa-status-${user.uid}`, (newStatus: any) => {
+      if (newStatus?.qr && typeof newStatus.qr === 'string') {
+        setQr(newStatus.qr.startsWith('data:') ? newStatus.qr : `data:image/png;base64,${newStatus.qr}`);
+        setLoadingQR(false);
+        if (qrPollRef.current) { clearInterval(qrPollRef.current); qrPollRef.current = null; }
+      }
       if (newStatus.connected) {
         if (qrPollRef.current) { clearInterval(qrPollRef.current); qrPollRef.current = null; }
         setStep('connected');
@@ -95,20 +100,24 @@ export function WhatsAppBanner() {
       const first = await whatsappApi.getQR();
       if (!applyQr(first?.qr)) {
         let attempts = 0;
+        setLoadingQR(true);
         qrPollRef.current = setInterval(async () => {
           attempts++;
           try {
             const next = await whatsappApi.getQR();
-            if (applyQr(next?.qr) || attempts >= 10) stopQrPolling();
+            if (applyQr(next?.qr) || attempts >= 10) {
+              stopQrPolling();
+              setLoadingQR(false);
+            }
           } catch {
-            if (attempts >= 10) stopQrPolling();
+            if (attempts >= 10) { stopQrPolling(); setLoadingQR(false); }
           }
         }, 1500);
       }
     } catch (err: any) {
       toast.error(err?.message ?? 'تعذّر جلب رمز QR');
     } finally {
-      setLoadingQR(false);
+      // Keep the loading state active while waiting for the gateway to emit its QR.
     }
   };
 
