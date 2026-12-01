@@ -20,10 +20,7 @@ const linkedPhones = new Map<string, string | null>();
 const reconnectAttempts = new Map<string, number>(); // عداد محاولات إعادة الاتصال
 const reconnectTimers = new Map<string, NodeJS.Timeout>();
 const sessionGenerations = new Map<string, number>();
-const SESSION_IDLE_MS = 7 * 24 * 60 * 60 * 1000;
-const SESSION_SWEEP_MS = 6 * 60 * 60 * 1000;
 const SESSION_META_DIR = path.join(BASE_SESSIONS, '.session-meta');
-let staleSessionSweep: NodeJS.Timeout | null = null;
 
 const logger = pino({ level: 'silent' }); // نخفّت اللوجز — rc13 verbose جداً
 
@@ -79,20 +76,6 @@ function touchSessionActivity(userId: string): void {
   }
 }
 
-function getLastActivity(userId: string): number {
-  try {
-    const raw = JSON.parse(fs.readFileSync(activityFile(userId), 'utf8'));
-    const timestamp = Date.parse(raw.lastActivityAt);
-    if (Number.isFinite(timestamp)) return timestamp;
-  } catch { /* migrate existing sessions from their credentials timestamp */ }
-
-  try {
-    return fs.statSync(path.join(sessionDir(userId), 'creds.json')).mtimeMs;
-  } catch {
-    return Date.now();
-  }
-}
-
 function purgeSessionFiles(userId: string): void {
   const dir = sessionDir(userId);
   if (fs.existsSync(dir)) {
@@ -114,18 +97,6 @@ function cancelReconnect(userId: string): void {
   reconnectAttempts.delete(userId);
 }
 
-async function removeStaleSessions(): Promise<void> {
-  if (!fs.existsSync(BASE_SESSIONS)) return;
-  const cutoff = Date.now() - SESSION_IDLE_MS;
-  for (const dir of fs.readdirSync(BASE_SESSIONS)) {
-    if (!dir.startsWith('auth_')) continue;
-    const userId = dir.slice('auth_'.length);
-    if (getLastActivity(userId) >= cutoff) continue;
-    console.warn(`[WA] Removing inactive session for ${userId} (unused for 7 days)`);
-    await stopWA(userId, true, 'inactive');
-  }
-}
-
 export function getWAStatus(userId: string): WAStatus {
   return statuses.get(userId) || 'DISCONNECTED';
 }
@@ -145,11 +116,6 @@ export function getLinkedPhone(userId: string): string | null {
 export async function initAllSessions() {
   if (!fs.existsSync(BASE_SESSIONS)) {
     fs.mkdirSync(BASE_SESSIONS, { recursive: true });
-  }
-  await removeStaleSessions();
-  if (!staleSessionSweep) {
-    staleSessionSweep = setInterval(() => void removeStaleSessions(), SESSION_SWEEP_MS);
-    staleSessionSweep.unref();
   }
   const dirs = fs.readdirSync(BASE_SESSIONS);
   for (const dir of dirs) {
@@ -204,24 +170,20 @@ export function startWA(userId: string, userInitiated = true): Promise<void> {
 
     const attempts = (reconnectAttempts.get(userId) || 0) + 1;
     reconnectAttempts.set(userId, attempts);
-    if (attempts <= 10) {
-      const delay = Math.min(3000 * Math.pow(1.5, attempts - 1), 30000);
-      console.warn(`[WA] Retrying live version lookup for ${userId} (attempt ${attempts}/10) in ${Math.round(delay / 1000)}s`);
-      const timer = setTimeout(() => {
-        reconnectTimers.delete(userId);
-        void startWA(userId, false).catch((err) => {
-          console.error(`[WA] Retry start failed for ${userId}:`, err instanceof Error ? err.message : err);
-        });
-      }, delay);
-      reconnectTimers.set(userId, timer);
-    } else {
-      console.error(`[WA] Live version lookup retry limit reached for ${userId}`);
-      reconnectAttempts.delete(userId);
-    }
+    const delay = Math.min(3000 * Math.pow(1.5, attempts - 1), 30000);
+    console.warn(`[WA] Retrying live version lookup for ${userId} (attempt ${attempts}) in ${Math.round(delay / 1000)}s`);
+    const timer = setTimeout(() => {
+      reconnectTimers.delete(userId);
+      void startWA(userId, false).catch((err) => {
+        console.error(`[WA] Retry start failed for ${userId}:`, err instanceof Error ? err.message : err);
+      });
+    }, delay);
+    reconnectTimers.set(userId, timer);
     return;
   }
 
-  reconnectAttempts.delete(userId);
+  // Keep the retry counter until the socket is actually open. A successful
+  // version lookup is not proof that WhatsApp accepted the connection.
   const version = liveVersion.version;
   console.log(`[WA] Using live WA version: ${version.join('.')} for ${userId}`);
 
@@ -284,17 +246,20 @@ export function startWA(userId: string, userInitiated = true): Promise<void> {
 
         // لو ما عندناش creds (جلسة جديدة للـ pairing)، وقف بعد 3 محاولات
         // لو عندنا creds (جلسة موجودة بتتعافى)، أعد المحاولة مع backoff
-        const maxAttempts = hasCreds ? 10 : 3;
+        // Keep retrying saved sessions with a capped backoff. Only incomplete
+        // pairing sessions (without creds) stop after a few attempts.
+        const maxAttempts = hasCreds ? Number.POSITIVE_INFINITY : 3;
         if (attempts <= maxAttempts) {
           const delay = Math.min(3000 * Math.pow(1.5, attempts - 1), 30000); // max 30s
-          console.log(`[WA] Reconnecting ${userId} (attempt ${attempts}/${maxAttempts}) in ${Math.round(delay/1000)}s`);
+          const attemptLabel = hasCreds ? String(attempts) : `${attempts}/${maxAttempts}`;
+          console.log(`[WA] Reconnecting ${userId} (attempt ${attemptLabel}) in ${Math.round(delay/1000)}s`);
           const timer = setTimeout(() => {
             reconnectTimers.delete(userId);
             void startWA(userId, false);
           }, delay);
           reconnectTimers.set(userId, timer);
         } else {
-          console.warn(`[WA] Max reconnect attempts reached for ${userId} — stopping`);
+          console.warn(`[WA] Max reconnect attempts reached for unpaired session ${userId} — stopping`);
           reconnectAttempts.delete(userId);
         }
       }
@@ -397,8 +362,6 @@ export async function stopWA(userId: string, cleanSession = false, reason = 'man
 }
 
 export async function closeAllSessions() {
-  if (staleSessionSweep) clearInterval(staleSessionSweep);
-  staleSessionSweep = null;
   for (const userId of [...sessions.keys()]) {
     await stopWA(userId, false, 'shutdown');
   }
