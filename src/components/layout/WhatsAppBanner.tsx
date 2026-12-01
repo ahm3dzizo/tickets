@@ -116,20 +116,20 @@ export function WhatsAppBanner() {
   return (
     <>
       {/* ── Banner ─────────────────────────────────────────────────────── */}
-      <div className="mb-4 sm:mb-6 rounded-2xl bg-emerald-600/90 backdrop-blur-sm border border-emerald-500/40 shadow-lg shadow-emerald-950/20 px-4 py-3 flex items-center justify-between gap-3 shrink-0 print:hidden">
+      <div className="mb-4 sm:mb-6 rounded-2xl bg-emerald-800 border border-emerald-900/20 shadow-lg shadow-emerald-950/20 px-4 py-3 flex items-center justify-between gap-3 shrink-0 print:hidden">
         {/* Dismiss */}
         <button
           onClick={dismiss}
-          className="text-emerald-100 hover:text-white hover:bg-emerald-500/30 rounded-lg p-1.5 transition-colors shrink-0"
+          className="text-white/90 hover:text-white hover:bg-white/15 rounded-lg p-1.5 transition-colors shrink-0"
           aria-label="إغلاق"
         >
           <X className="w-4 h-4" />
         </button>
 
         {/* Center: message */}
-        <div className="flex items-center gap-2.5 flex-1 justify-center text-center">
-          <MessageSquare className="w-4 h-4 text-emerald-100 shrink-0" />
-          <span className="text-white text-xs sm:text-sm font-bold">
+        <div className="flex min-w-0 items-center gap-2.5 flex-1 justify-center text-center">
+          <MessageSquare className="w-4 h-4 text-white shrink-0" />
+          <span className="text-white text-xs sm:text-sm font-bold leading-relaxed">
             واتسابك غير مرتبط — الرسائل التلقائية لن ترسل حتى تقوم بالربط
           </span>
         </div>
@@ -138,7 +138,7 @@ export function WhatsAppBanner() {
         <Button
           size="sm"
           onClick={openDialog}
-          className="bg-white text-emerald-700 hover:bg-emerald-50 font-bold rounded-xl h-8 px-4 text-xs shrink-0 shadow-sm transition-all"
+          className="bg-white text-emerald-900 hover:bg-emerald-50 font-extrabold rounded-xl h-9 px-4 text-xs shrink-0 shadow-sm transition-all"
         >
           ربط الآن
         </Button>
