@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { whatsappApi } from '@/lib/api';
 import { toast } from 'sonner';
 import {
-  MessageSquare, X, Loader2, CheckCircle2, RefreshCw,
+  MessageSquare, X, Loader2, CheckCircle2, RefreshCw, Phone, Copy, Check,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -20,6 +20,11 @@ export function WhatsAppConnectPrompt() {
   const [phase, setPhase] = useState<Phase>('idle');
   const [waQR, setWaQR] = useState<string | null>(null);
   const [loadingQR, setLoadingQR] = useState(false);
+  const [pairMethod, setPairMethod] = useState<'qr' | 'code'>('qr');
+  const [phone, setPhone] = useState('');
+  const [pairingCode, setPairingCode] = useState<string | null>(null);
+  const [requestingCode, setRequestingCode] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -100,8 +105,42 @@ export function WhatsAppConnectPrompt() {
 
   function openModal() {
     setWaQR(null);
+    setPairingCode(null);
+    setPairMethod('qr');
     setPhase('modal');
     fetchQR();
+  }
+
+  async function requestPairingCode() {
+    const normalizedPhone = phone.replace(/[^0-9]/g, '');
+    if (!normalizedPhone || normalizedPhone.length < 8) {
+      toast.error('أدخل رقم الهاتف مع مفتاح الدولة');
+      return;
+    }
+    setRequestingCode(true);
+    try {
+      const result = await whatsappApi.pairByPhone(normalizedPhone);
+      if (!result?.code) throw new Error('لم يتم استلام كود الربط');
+      setPairingCode(result.code);
+      toast.success('تم توليد كود الربط');
+      startPolling();
+    } catch (err: any) {
+      toast.error(err?.message ?? 'تعذّر طلب كود الربط — تأكد من الرقم وتشغيل الخدمة');
+    } finally {
+      setRequestingCode(false);
+    }
+  }
+
+  async function copyPairingCode() {
+    if (!pairingCode) return;
+    try {
+      await navigator.clipboard.writeText(pairingCode);
+      setCopiedCode(true);
+      toast.success('تم نسخ كود الربط');
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      toast.error('تعذّر نسخ الكود، يمكنك تحديده ونسخه يدويًا');
+    }
   }
 
   if (phase === 'idle' || phase === 'hidden') return null;
@@ -156,7 +195,7 @@ export function WhatsAppConnectPrompt() {
           <div className="flex items-center gap-3">
             <div className="text-right">
               <h2 className="font-bold text-foreground text-base">ربط واتساب تلقائي</h2>
-              <p className="text-muted-foreground text-xs">امسح رمز QR للاتصال</p>
+              <p className="text-muted-foreground text-xs">اختر طريقة ربط واتساب المناسبة</p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center shrink-0">
               <MessageSquare className="w-5 h-5 text-emerald-400" />
@@ -167,7 +206,40 @@ export function WhatsAppConnectPrompt() {
         <div className="px-6 pb-6 pt-5 space-y-5">
           {phase === 'modal' && (
             <div className="space-y-4">
-              {loadingQR ? (
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/60 p-1">
+                <button type="button" onClick={() => setPairMethod('qr')} className={`h-10 rounded-lg text-sm font-semibold transition-colors ${pairMethod === 'qr' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>رمز QR</button>
+                <button type="button" onClick={() => setPairMethod('code')} className={`h-10 rounded-lg text-sm font-semibold transition-colors ${pairMethod === 'code' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>كود الهاتف</button>
+              </div>
+
+              {pairMethod === 'code' ? (
+                <div className="space-y-4">
+                  <div className="space-y-2 text-right">
+                    <label htmlFor="wa-prompt-phone" className="text-sm font-medium text-foreground">رقم واتساب مع مفتاح الدولة</label>
+                    <input id="wa-prompt-phone" type="tel" inputMode="tel" autoComplete="tel" dir="ltr" value={phone}
+                      onChange={e => { setPhone(e.target.value); setPairingCode(null); }}
+                      placeholder="9665XXXXXXXX"
+                      className="h-12 w-full rounded-xl border border-border bg-background px-4 text-left text-foreground outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20" />
+                    <p className="text-xs text-muted-foreground">اكتب الرقم بالأرقام الدولية، بدون علامة + أو مسافات</p>
+                  </div>
+                  {pairingCode && (
+                    <div className="space-y-3">
+                      <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-center">
+                        <p className="mb-2 text-xs text-muted-foreground">كود ربط واتساب</p>
+                        <p dir="ltr" className="select-all font-mono text-2xl font-bold tracking-[0.2em] text-foreground">{pairingCode}</p>
+                      </div>
+                      <Button onClick={copyPairingCode} variant="outline" className="h-11 w-full rounded-xl gap-2">
+                        {copiedCode ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
+                        {copiedCode ? 'تم النسخ' : 'نسخ كود الربط'}
+                      </Button>
+                    </div>
+                  )}
+                  <Button onClick={requestPairingCode} disabled={requestingCode || !phone.trim()} className="h-11 w-full rounded-xl bg-emerald-600 font-bold text-white hover:bg-emerald-700">
+                    {requestingCode ? <Loader2 className="h-4 w-4 animate-spin" /> : <Phone className="h-4 w-4" />}
+                    {requestingCode ? 'جاري طلب الكود...' : 'إنشاء كود الربط'}
+                  </Button>
+                  <p className="text-center text-xs leading-5 text-muted-foreground">من واتساب على نفس الهاتف: الإعدادات ← الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف، ثم أدخل الكود</p>
+                </div>
+              ) : loadingQR ? (
                 <div className="flex flex-col items-center justify-center py-12 gap-3">
                   <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
                   <p className="text-xs text-muted-foreground">جاري توليد رمز QR...</p>
@@ -213,7 +285,7 @@ export function WhatsAppConnectPrompt() {
                 </div>
               )}
 
-              {waQR && !loadingQR && (
+              {pairMethod === 'qr' && waQR && !loadingQR && (
                 <div className="flex items-center justify-center gap-2 py-1 mt-2">
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />
                   <span className="text-xs text-muted-foreground">في انتظار مسح الرمز على هاتفك...</span>
