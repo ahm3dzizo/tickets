@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { whatsappApi } from '@/lib/api';
 import { toast } from 'sonner';
@@ -136,13 +137,13 @@ export function WhatsAppConnectPrompt() {
     );
   }
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-[10000] isolate flex items-center justify-center overflow-y-auto overscroll-contain bg-black/60 p-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-[calc(env(safe-area-inset-bottom)+1rem)] backdrop-blur-sm"
       onClick={e => { if (e.target === e.currentTarget) dismiss(); }}
     >
       <div
-        className="bg-card border border-border rounded-3xl w-full max-w-sm shadow-2xl animate-in slide-in-from-bottom-4 duration-300"
+        className="my-auto max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2rem)] w-full max-w-sm overflow-y-auto overscroll-contain rounded-3xl border border-border bg-card shadow-2xl animate-in fade-in zoom-in-95 duration-200"
         dir="rtl"
       >
         <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-border/40">
@@ -234,6 +235,7 @@ export function WhatsAppConnectPrompt() {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
