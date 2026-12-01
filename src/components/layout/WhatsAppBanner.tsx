@@ -1,6 +1,6 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { MessageSquare, X, Loader2, CheckCircle2, Copy, Check } from 'lucide-react';
+import { MessageSquare, X, Loader2, CheckCircle2, Copy, Check, QrCode, Phone, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,6 +12,7 @@ import { useAuth } from '@/contexts/AuthContext';
 
 type BannerState = 'hidden' | 'visible' | 'dismissed';
 type DialogStep = 'phone' | 'code' | 'verifying' | 'connected';
+type PairMethod = 'code' | 'qr';
 
 const DISMISS_KEY = 'wa_banner_dismissed';
 
@@ -23,6 +24,10 @@ export function WhatsAppBanner() {
   const [pairingCode, setPairingCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [pairMethod, setPairMethod] = useState<PairMethod>('code');
+  const [qr, setQr] = useState<string | null>(null);
+  const [loadingQR, setLoadingQR] = useState(false);
+  const qrPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const { user } = useAuth();
 
@@ -45,7 +50,13 @@ export function WhatsAppBanner() {
     });
 
     socket.on(`wa-status-${user.uid}`, (newStatus: any) => {
+      if (newStatus?.qr && typeof newStatus.qr === 'string') {
+        setQr(newStatus.qr.startsWith('data:') ? newStatus.qr : `data:image/png;base64,${newStatus.qr}`);
+        setLoadingQR(false);
+        if (qrPollRef.current) { clearInterval(qrPollRef.current); qrPollRef.current = null; }
+      }
       if (newStatus.connected) {
+        if (qrPollRef.current) { clearInterval(qrPollRef.current); qrPollRef.current = null; }
         setStep('connected');
         setBanner('dismissed');
         sessionStorage.setItem(DISMISS_KEY, '1');
@@ -68,8 +79,65 @@ export function WhatsAppBanner() {
     setStep('phone');
     setPhone('');
     setPairingCode('');
+    setQr(null);
+    setPairMethod('code');
     setDialogOpen(true);
   };
+
+  const stopQrPolling = () => {
+    if (qrPollRef.current) { clearInterval(qrPollRef.current); qrPollRef.current = null; }
+  };
+
+  const fetchQr = async () => {
+    stopQrPolling();
+    setLoadingQR(true);
+    const applyQr = (value?: string) => {
+      if (!value || typeof value !== 'string') return false;
+      setQr(value.startsWith('data:') ? value : `data:image/png;base64,${value}`);
+      return true;
+    };
+    try {
+      const first = await whatsappApi.getQR();
+      if (!applyQr(first?.qr)) {
+        let attempts = 0;
+        setLoadingQR(true);
+        qrPollRef.current = setInterval(async () => {
+          attempts++;
+          try {
+            const next = await whatsappApi.getQR();
+            if (applyQr(next?.qr) || attempts >= 10) {
+              stopQrPolling();
+              setLoadingQR(false);
+            }
+          } catch {
+            if (attempts >= 10) { stopQrPolling(); setLoadingQR(false); }
+          }
+        }, 1500);
+      }
+    } catch (err: any) {
+      toast.error(err?.message ?? 'تعذّر جلب رمز QR');
+    } finally {
+      // Keep the loading state active while waiting for the gateway to emit its QR.
+    }
+  };
+
+  const choosePairMethod = (method: PairMethod) => {
+    setPairMethod(method);
+    if (method === 'code') {
+      stopQrPolling();
+      setStep('phone');
+    } else {
+      setQr(null);
+      fetchQr();
+    }
+  };
+
+  const closeDialog = () => {
+    stopQrPolling();
+    setDialogOpen(false);
+  };
+
+  useEffect(() => () => stopQrPolling(), []);
 
   const requestCode = async () => {
     if (!phone.trim()) return;
@@ -151,7 +219,7 @@ export function WhatsAppBanner() {
           {/* Backdrop */}
           <div
             className="absolute inset-0"
-            onClick={() => step !== 'verifying' && setDialogOpen(false)}
+            onClick={() => step !== 'verifying' && closeDialog()}
           />
 
           {/* Panel */}
@@ -159,7 +227,7 @@ export function WhatsAppBanner() {
             {/* Header */}
             <div className="flex items-center justify-between">
               <button
-                onClick={() => setDialogOpen(false)}
+                onClick={closeDialog}
                 className="text-muted-foreground hover:text-foreground transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -172,8 +240,38 @@ export function WhatsAppBanner() {
               </div>
             </div>
 
+            {step !== 'verifying' && step !== 'connected' && (
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/60 p-1" dir="rtl">
+                <button type="button" onClick={() => choosePairMethod('code')}
+                  className={cn('flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold transition-colors', pairMethod === 'code' ? 'bg-card text-emerald-500 shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+                  <Phone className="w-4 h-4" /> الربط برقم الهاتف
+                </button>
+                <button type="button" onClick={() => choosePairMethod('qr')}
+                  className={cn('flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold transition-colors', pairMethod === 'qr' ? 'bg-card text-emerald-500 shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+                  <QrCode className="w-4 h-4" /> الربط برمز QR
+                </button>
+              </div>
+            )}
+
+            {pairMethod === 'qr' && step !== 'verifying' && step !== 'connected' && (
+              <div className="space-y-4">
+                <p className="text-muted-foreground text-sm text-center">افتح واتساب على هاتفك ثم الأجهزة المرتبطة ← ربط جهاز، وامسح الرمز.</p>
+                <div className="min-h-56 flex items-center justify-center">
+                  {loadingQR ? (
+                    <div className="flex flex-col items-center gap-3 py-10"><Loader2 className="w-8 h-8 animate-spin text-emerald-500" /><p className="text-muted-foreground text-xs">جاري تحميل رمز QR...</p></div>
+                  ) : qr ? (
+                    <div className="rounded-2xl bg-white p-3 shadow-lg"><img src={qr} alt="WhatsApp QR Code" className="h-52 w-52 object-contain" /></div>
+                  ) : (
+                    <div className="text-center space-y-3 py-8"><p className="text-muted-foreground text-sm">رمز QR غير جاهز حالياً.</p><Button onClick={fetchQr} className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl">إعادة المحاولة</Button></div>
+                  )}
+                </div>
+                {qr && <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> في انتظار مسح الرمز...</div>}
+                <Button variant="outline" onClick={fetchQr} disabled={loadingQR} className="w-full rounded-xl h-10 gap-2"><RefreshCw className="w-4 h-4" /> تحديث الرمز</Button>
+              </div>
+            )}
+
             {/* ── Step: phone ── */}
-            {step === 'phone' && (
+            {pairMethod === 'code' && step === 'phone' && (
               <div className="space-y-4">
                 <p className="text-muted-foreground text-sm text-right leading-relaxed">
                   أدخل رقم هاتفك المرتبط بواتساب، وسنرسل لك كود ربط مكون من 8 أرقام.
@@ -205,7 +303,7 @@ export function WhatsAppBanner() {
             )}
 
             {/* ── Step: code ── */}
-            {step === 'code' && (
+            {pairMethod === 'code' && step === 'code' && (
               <div className="space-y-4">
                 <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-2xl p-4 text-center space-y-2">
                   <p className="text-emerald-400 text-xs font-bold">كود الربط المخصص لهاتفك</p>
@@ -237,7 +335,7 @@ export function WhatsAppBanner() {
                 <div className="flex gap-3">
                   <Button
                     variant="outline"
-                    onClick={() => setStep('phone')}
+                    onClick={() => { setPairMethod('code'); setStep('phone'); }}
                     className="flex-1 rounded-xl h-10 text-sm"
                   >
                     رقم مختلف
