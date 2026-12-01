@@ -143,9 +143,11 @@ router.post('/start', requireAuth, async (req: AuthRequest, res) => {
 router.post('/restart', requireAuth, async (req: AuthRequest, res) => {
   const uid = req.uid!;
   try {
-    await stopWA(uid, true); // clean session
-    startWA(uid);
-    res.json({ success: true, message: 'تمت إعادة تهيئة الخدمة وجاري توليد رمز QR جديد...' });
+    // Restart the transport while preserving the linked device credentials.
+    // Explicit re-linking remains available through the /pair flow.
+    await stopWA(uid, false, 'restart');
+    await startWA(uid, false);
+    res.json({ success: true, message: 'تمت إعادة تشغيل خدمة الواتساب مع الاحتفاظ بالربط الحالي...' });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

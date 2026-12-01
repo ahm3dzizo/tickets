@@ -1,4 +1,4 @@
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } from '@whiskeysockets/baileys';
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, Browsers } from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
 import path from 'path';
 import pino from 'pino';
@@ -189,8 +189,28 @@ export function startWA(userId: string, userInitiated = true): Promise<void> {
 
   const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
 
-  // جلب أحدث إصدار من واتساب ويب — إصدارات قديمة بتتسبب في رفض الاتصال
-  const { version } = await fetchLatestBaileysVersion();
+  // WhatsApp may reject the version bundled in Baileys with HTTP 405.
+  // Prefer the live revision served by WhatsApp Web; use Baileys' resolver only
+  // when the live endpoint is unavailable.
+  let version: [number, number, number];
+  try {
+    const liveVersion = await fetchLatestWaWebVersion();
+    if (liveVersion.isLatest) {
+      version = liveVersion.version;
+    } else {
+      throw new Error('WhatsApp Web live version endpoint did not return a current version');
+    }
+  } catch (liveError) {
+    console.warn(
+      `[WA] Live WhatsApp Web version lookup failed for ${userId}; trying Baileys fallback:`,
+      liveError instanceof Error ? liveError.message : liveError,
+    );
+    const fallbackVersion = await fetchLatestBaileysVersion();
+    version = fallbackVersion.version;
+    if (!fallbackVersion.isLatest) {
+      console.warn(`[WA] Baileys fallback version may be stale for ${userId}`);
+    }
+  }
   console.log(`[WA] Using WA version: ${version.join('.')} for ${userId}`);
 
   // The session may have been stopped/purged while the async setup was running.
@@ -226,9 +246,14 @@ export function startWA(userId: string, userInitiated = true): Promise<void> {
     if (connection === 'close') {
       const error = lastDisconnect?.error;
       const statusCode = (error as any)?.output?.statusCode;
+      const disconnectDetail =
+        (error as any)?.output?.payload?.message ||
+        (error as any)?.output?.payload?.error ||
+        error?.message ||
+        'unknown';
       // An old socket may close after a replacement was already created.
       if (sessionGenerations.get(userId) !== generation || sessions.get(userId) !== sock) return;
-      console.log(`[WA] Connection closed for ${userId}. Reason: ${error?.message || 'unknown'} (Code: ${statusCode})`);
+      console.warn(`[WA] Connection closed for ${userId}. Code: ${statusCode ?? 'unknown'}; detail: ${disconnectDetail}`);
       const isLoggedOut = statusCode === DisconnectReason.loggedOut;
       sessions.delete(userId);
       statuses.set(userId, 'DISCONNECTED');
