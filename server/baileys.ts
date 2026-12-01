@@ -170,20 +170,15 @@ export function startWA(userId: string, userInitiated = true): Promise<void> {
 
     const attempts = (reconnectAttempts.get(userId) || 0) + 1;
     reconnectAttempts.set(userId, attempts);
-    if (attempts <= 10) {
-      const delay = Math.min(3000 * Math.pow(1.5, attempts - 1), 30000);
-      console.warn(`[WA] Retrying live version lookup for ${userId} (attempt ${attempts}/10) in ${Math.round(delay / 1000)}s`);
-      const timer = setTimeout(() => {
-        reconnectTimers.delete(userId);
-        void startWA(userId, false).catch((err) => {
-          console.error(`[WA] Retry start failed for ${userId}:`, err instanceof Error ? err.message : err);
-        });
-      }, delay);
-      reconnectTimers.set(userId, timer);
-    } else {
-      console.error(`[WA] Live version lookup retry limit reached for ${userId}`);
-      reconnectAttempts.delete(userId);
-    }
+    const delay = Math.min(3000 * Math.pow(1.5, attempts - 1), 30000);
+    console.warn(`[WA] Retrying live version lookup for ${userId} (attempt ${attempts}) in ${Math.round(delay / 1000)}s`);
+    const timer = setTimeout(() => {
+      reconnectTimers.delete(userId);
+      void startWA(userId, false).catch((err) => {
+        console.error(`[WA] Retry start failed for ${userId}:`, err instanceof Error ? err.message : err);
+      });
+    }, delay);
+    reconnectTimers.set(userId, timer);
     return;
   }
 
@@ -251,17 +246,20 @@ export function startWA(userId: string, userInitiated = true): Promise<void> {
 
         // لو ما عندناش creds (جلسة جديدة للـ pairing)، وقف بعد 3 محاولات
         // لو عندنا creds (جلسة موجودة بتتعافى)، أعد المحاولة مع backoff
-        const maxAttempts = hasCreds ? 10 : 3;
+        // Keep retrying saved sessions with a capped backoff. Only incomplete
+        // pairing sessions (without creds) stop after a few attempts.
+        const maxAttempts = hasCreds ? Number.POSITIVE_INFINITY : 3;
         if (attempts <= maxAttempts) {
           const delay = Math.min(3000 * Math.pow(1.5, attempts - 1), 30000); // max 30s
-          console.log(`[WA] Reconnecting ${userId} (attempt ${attempts}/${maxAttempts}) in ${Math.round(delay/1000)}s`);
+          const attemptLabel = hasCreds ? String(attempts) : `${attempts}/${maxAttempts}`;
+          console.log(`[WA] Reconnecting ${userId} (attempt ${attemptLabel}) in ${Math.round(delay/1000)}s`);
           const timer = setTimeout(() => {
             reconnectTimers.delete(userId);
             void startWA(userId, false);
           }, delay);
           reconnectTimers.set(userId, timer);
         } else {
-          console.warn(`[WA] Max reconnect attempts reached for ${userId} — stopping`);
+          console.warn(`[WA] Max reconnect attempts reached for unpaired session ${userId} — stopping`);
           reconnectAttempts.delete(userId);
         }
       }
