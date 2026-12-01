@@ -1,4 +1,4 @@
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, Browsers } from '@whiskeysockets/baileys';
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestWaWebVersion, Browsers } from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
 import path from 'path';
 import pino from 'pino';
@@ -189,29 +189,41 @@ export function startWA(userId: string, userInitiated = true): Promise<void> {
 
   const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
 
-  // WhatsApp may reject the version bundled in Baileys with HTTP 405.
-  // Prefer the live revision served by WhatsApp Web; use Baileys' resolver only
-  // when the live endpoint is unavailable.
-  let version: [number, number, number];
-  try {
-    const liveVersion = await fetchLatestWaWebVersion();
-    if (liveVersion.isLatest) {
-      version = liveVersion.version;
+  // Never fall back to Baileys' bundled/repository version: it can be stale
+  // and WhatsApp rejects it with HTTP 405. fetchLatestWaWebVersion returns
+  // isLatest=false (rather than throwing) when the live endpoint cannot be read.
+  const liveVersion = await fetchLatestWaWebVersion();
+  if (!liveVersion.isLatest) {
+    const detail = liveVersion.error instanceof Error
+      ? liveVersion.error.message
+      : JSON.stringify(liveVersion.error ?? 'unknown error');
+    console.error(`[WA] Live version lookup failed for ${userId}; refusing stale fallback: ${detail}`);
+
+    statuses.set(userId, 'DISCONNECTED');
+    qrCodes.set(userId, null);
+
+    const attempts = (reconnectAttempts.get(userId) || 0) + 1;
+    reconnectAttempts.set(userId, attempts);
+    if (attempts <= 10) {
+      const delay = Math.min(3000 * Math.pow(1.5, attempts - 1), 30000);
+      console.warn(`[WA] Retrying live version lookup for ${userId} (attempt ${attempts}/10) in ${Math.round(delay / 1000)}s`);
+      const timer = setTimeout(() => {
+        reconnectTimers.delete(userId);
+        void startWA(userId, false).catch((err) => {
+          console.error(`[WA] Retry start failed for ${userId}:`, err instanceof Error ? err.message : err);
+        });
+      }, delay);
+      reconnectTimers.set(userId, timer);
     } else {
-      throw new Error('WhatsApp Web live version endpoint did not return a current version');
+      console.error(`[WA] Live version lookup retry limit reached for ${userId}`);
+      reconnectAttempts.delete(userId);
     }
-  } catch (liveError) {
-    console.warn(
-      `[WA] Live WhatsApp Web version lookup failed for ${userId}; trying Baileys fallback:`,
-      liveError instanceof Error ? liveError.message : liveError,
-    );
-    const fallbackVersion = await fetchLatestBaileysVersion();
-    version = fallbackVersion.version;
-    if (!fallbackVersion.isLatest) {
-      console.warn(`[WA] Baileys fallback version may be stale for ${userId}`);
-    }
+    return;
   }
-  console.log(`[WA] Using WA version: ${version.join('.')} for ${userId}`);
+
+  reconnectAttempts.delete(userId);
+  const version = liveVersion.version;
+  console.log(`[WA] Using live WA version: ${version.join('.')} for ${userId}`);
 
   // The session may have been stopped/purged while the async setup was running.
   if (sessionGenerations.get(userId) !== generation) return;
